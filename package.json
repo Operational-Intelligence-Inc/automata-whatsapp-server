@@ -7,7 +7,7 @@
   "scripts": {
     "build": "tsc --noEmit && tsup",
     "start": "tsup && node dist/main",
-    "start:prod": "node dist/main",
+    "start:prod": "node --network-family-autoselection-attempt-timeout=1000 dist/main",
     "dev:server": "tsup --watch src",
     "test": "tsx watch ./test/all.test.ts",
     "test:run": "tsx --test ./test/all.test.ts",
