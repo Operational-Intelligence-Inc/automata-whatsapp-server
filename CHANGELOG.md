@@ -1,4 +1,20 @@
-# Unreleased
+# 3.6.6 (2026-12-14)
+
+### Security
+
+* **Baileys upgraded from 7.2.1 to 7.2.2**, which fixes a critical advisory ([GHSA-gr39-hf76-ppfv](https://github.com/WhiskeySockets/Baileys/security/advisories/GHSA-gr39-hf76-ppfv)): any peer could send a crafted `<call><offer>` stanza that overwrote the LID-to-phone-number mapping, so a LID resolved to the attacker's number. Evolution uses that mapping for incoming calls, contact and chat resolution, and `POST /chat/lidMapping`.
+
+### Changed
+
+* Stored sessions keep working without a new QR scan. Both of our Baileys patches are still needed and carried over unchanged: the typed push-name presence (3.3.1, 3.6.4) and the ten-year history request (3.2.0). Notable upstream fixes:
+  * A message reaches the contact even when one of your own other devices can't be encrypted for.
+  * Albums sent to groups arrive as albums again.
+  * Creating, updating and deleting catalog products no longer times out.
+  * Messages from Restricted chats arrive as a placeholder with the reason.
+  * Message retries follow WhatsApp Web more closely and respect `maxMsgRetryCount`.
+  * Legacy reply buttons and lists render on Android.
+  * An interrupted phone-code pairing can be resumed, and phone-code pairing accepts custom browser names.
+  * A `Mac OS` browser tuple is now advertised as a plain web browser instead of DARWIN, which WhatsApp refused with 428. Evolution never uses it.
 
 ### Fixed
 
