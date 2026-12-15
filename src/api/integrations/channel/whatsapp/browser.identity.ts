@@ -2,11 +2,11 @@
  * Which browser identity a Baileys socket advertises to WhatsApp (see #64).
  *
  * Baileys recommends a Desktop identity for full history: it advertises a Desktop web sub-platform only when
- * `syncFullHistory` is on and the browser tuple is `['Windows' | 'Mac OS', 'Desktop', ...]`. In a live test the identity
- * alone did not lengthen the import; the history window comes from `historySyncConfig.fullSyncDaysLimit`, which the
- * same patch sets (see #65). Baileys rc14 maps Windows to WIN32, which WhatsApp has rejected with 428
- * before the QR since about 2026-06-30, so the dependency is patched to WIN_HYBRID (patches/baileys+*.patch,
- * WhiskeySockets/Baileys#2741). 'Mac OS' (DARWIN) still gets 428 and is never used.
+ * `syncFullHistory` is on and the browser tuple is `['Windows', 'Desktop', ...]`. In a live test the identity
+ * alone did not lengthen the import; the history window comes from `historySyncConfig.fullSyncDaysLimit`, which our
+ * patch sets (see #65, patches/baileys+*.patch). Baileys maps Windows to WIN_HYBRID; WIN32 has been rejected with 428
+ * before the QR since about 2026-06-30 (WhiskeySockets/Baileys#2741). DARWIN gets the same 428, so since 7.2.2
+ * Baileys advertises 'Mac OS' as a plain web browser; we never use it.
  *
  * The identity is chosen once, when the device is paired, and kept for the life of the session: the sub-platform is
  * sent again on every login, and a session paired as one device type must not log in as another. A session paired
