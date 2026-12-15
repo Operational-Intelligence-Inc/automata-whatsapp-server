@@ -1,16 +1,24 @@
-# 3.6.6 (2026-12-14)
+# 3.6.6 (2026-12-15)
 
 ### Security
 
-* **Baileys upgraded from 7.2.1 to 7.2.2**, which fixes a critical advisory ([GHSA-gr39-hf76-ppfv](https://github.com/WhiskeySockets/Baileys/security/advisories/GHSA-gr39-hf76-ppfv)): any peer could send a crafted `<call><offer>` stanza that overwrote the LID-to-phone-number mapping, so a LID resolved to the attacker's number. Evolution uses that mapping for incoming calls, contact and chat resolution, and `POST /chat/lidMapping`.
+* **Baileys upgraded from 7.2.1 to 7.2.3.** 7.2.2 fixed a critical advisory ([GHSA-gr39-hf76-ppfv](https://github.com/WhiskeySockets/Baileys/security/advisories/GHSA-gr39-hf76-ppfv)): any peer could send a crafted `<call><offer>` stanza that overwrote the LID-to-phone-number mapping, so a LID resolved to the attacker's number. Evolution uses that mapping for incoming calls, contact and chat resolution, and `POST /chat/lidMapping`.
 
 ### Changed
 
-* Stored sessions keep working without a new QR scan. Both of our Baileys patches are still needed and carried over unchanged: the typed push-name presence (3.3.1, 3.6.4) and the ten-year history request (3.2.0). Notable upstream fixes:
+* Stored sessions keep working without a new QR scan. Both of our Baileys patches are still needed and carried over unchanged: the typed push-name presence (3.3.1, 3.6.4) and the ten-year history request (3.2.0). Notable upstream fixes in 7.2.3:
+  * A dead connection is noticed: when a keep-alive ping can't be sent or gets no answer, the socket closes with 408 and Evolution reconnects. Before, it could stay `open` with no messages coming in.
+  * A decrypted message is no longer dropped when its receipt can't be sent, and an error in one message received while offline no longer blocks the rest.
+  * Receipts for messages sent from the phone in a 1:1 chat have the right address. Missing ones may have caused `Stream Errored (ack)` disconnects.
+  * With an instance proxy, history sync and app state downloads go through the proxy instead of around it. Media that Evolution downloads from received messages still does not use the proxy.
+  * `POST /chat/updateProfileStatus` changes the About other people see, and fails if WhatsApp refuses the change.
+  * Pinned chats keep their pin after the first sync.
+  * A group member who changes number is reported in `group-participants.update` with the action `modify`.
+  * A group message can be resent to more than one member who asks for it.
+* Notable upstream fixes in 7.2.2:
   * A message reaches the contact even when one of your own other devices can't be encrypted for.
   * Albums sent to groups arrive as albums again.
   * Creating, updating and deleting catalog products no longer times out.
-  * Messages from Restricted chats arrive as a placeholder with the reason.
   * Message retries follow WhatsApp Web more closely and respect `maxMsgRetryCount`.
   * Legacy reply buttons and lists render on Android.
   * An interrupted phone-code pairing can be resumed, and phone-code pairing accepts custom browser names.
