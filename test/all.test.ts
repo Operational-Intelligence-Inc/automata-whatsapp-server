@@ -15,3 +15,6 @@ import './instance-socket.test';
 import './group-query-error.test';
 import './strip-nul.test';
 import './message-insert.test';
+import './unwrap-ephemeral.test';
+import './event-names.test';
+import './socket-proxy-options.test';

@@ -1,7 +1,7 @@
 import { socksDispatcher } from 'fetch-socks';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { SocksProxyAgent } from 'socks-proxy-agent';
-import { ProxyAgent } from 'undici';
+import { Dispatcher, ProxyAgent } from 'undici';
 
 type Proxy = {
   host: string;
@@ -108,4 +108,20 @@ export function makeProxyAgentUndici(proxy: Proxy | string): ProxyAgent {
     default:
       throw new Error(`Unsupported proxy protocol: ${protocol}`);
   }
+}
+
+/**
+ * Proxy options for a Baileys socket. Baileys makes requests in two ways, and each takes only its own kind of agent:
+ * - Node's http/https (the WebSocket, media uploads, media and history downloads) needs a Node agent. With an undici one
+ *   every upload throws ERR_INVALID_ARG_TYPE.
+ * - fetch (catalog queries, link previews) needs an undici dispatcher, and goes around the proxy without one.
+ */
+export function makeSocketProxyOptions(proxy: Proxy | string): {
+  agent: HttpsProxyAgent<string> | SocksProxyAgent;
+  fetchAgent: HttpsProxyAgent<string> | SocksProxyAgent;
+  options: RequestInit & { dispatcher: Dispatcher };
+} {
+  const agent = makeProxyAgent(proxy);
+
+  return { agent, fetchAgent: agent, options: { dispatcher: makeProxyAgentUndici(proxy) as any } };
 }
