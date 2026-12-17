@@ -93,7 +93,7 @@ import { createId as cuid } from '@paralleldrive/cuid2';
 import { Instance, Message, Prisma } from '@prisma/client';
 import { createJid } from '@utils/createJid';
 import { fetchLatestWaWebVersion } from '@utils/fetchLatestWaWebVersion';
-import { makeProxyAgent, makeProxyAgentUndici } from '@utils/makeProxyAgent';
+import { makeProxyAgent, makeSocketProxyOptions } from '@utils/makeProxyAgent';
 import { getOnWhatsappCache, saveOnWhatsappCache } from '@utils/onWhatsappCache';
 import { sentStatusAdvances, sentStatusesBelow, status } from '@utils/renderStatus';
 import { safeFetchMedia, SafeFetchMediaResult, UnsafeMediaUrlError } from '@utils/safeFetchMedia';
@@ -189,6 +189,7 @@ import { alternateChatQuery, fullKeyQuery, hasChat, idOnlyQuery } from './messag
 import { pairingRefusalOf } from './pairing-refusal';
 import { PendingMessageUpdates } from './pending-message-updates';
 import { decideOnClose, nextConflictCount, reconnectDelayMs, STABLE_CONNECTION_MS } from './reconnect.policy';
+import { unwrapEphemeral } from './unwrap-ephemeral';
 import { useVoiceCallsBaileys } from './voiceCalls/useVoiceCallsBaileys';
 
 export interface ExtendedIMessageKey extends proto.IMessageKey {
@@ -363,6 +364,8 @@ export class BaileysStartupService extends ChannelStartupService {
    *   building a second socket on the same credentials.
    */
   private clientGeneration = 0;
+  /** The clientGeneration whose socket has already asked WhatsApp for a pairing code. */
+  private pairingCodeGeneration?: number;
   private clientEventsUnsubscribe?: () => void;
   private clientCreation: Promise<WASocket> | null = null;
   private voiceCallsSocket?: Promise<{ disconnect: () => unknown }>;
@@ -645,15 +648,25 @@ export class BaileysStartupService extends ChannelStartupService {
         color: { light: '#ffffff', dark: color },
       };
 
-      if (this.phoneNumber) {
+      if (!this.phoneNumber) {
+        this.instance.qrcode.pairingCode = null;
+        this.instance.qrcode.pairingCodeError = null;
+      } else if (this.pairingCodeGeneration !== generation) {
+        // Once per socket: a new request on every QR refresh replaced the code while it was being typed on the phone,
+        // and WhatsApp refuses an account that asks too often (rate-overlimit).
+        this.pairingCodeGeneration = generation;
         await delay(1000);
+        if (generation !== this.clientGeneration) return;
         // Since Baileys 7.2.0 this throws when WhatsApp refuses the request (e.g. rate-overlimit). Send the QR code
         // without a pairing code rather than skip it.
         // The refusal is kept on the QR object (pairingCodeError) so GET /instance/connect can say why there is no code.
         try {
-          this.instance.qrcode.pairingCode = await this.client.requestPairingCode(this.phoneNumber);
+          const pairingCode = await this.client.requestPairingCode(this.phoneNumber);
+          if (generation !== this.clientGeneration) return;
+          this.instance.qrcode.pairingCode = pairingCode;
           this.instance.qrcode.pairingCodeError = null;
         } catch (error) {
+          if (generation !== this.clientGeneration) return;
           const refusal = pairingRefusalOf(error);
           this.logger.warn(
             `Pairing code request refused: ${refusal.reason}${refusal.code ? ` (${refusal.code})` : ''} — ${error?.message ?? error}`,
@@ -661,9 +674,6 @@ export class BaileysStartupService extends ChannelStartupService {
           this.instance.qrcode.pairingCode = null;
           this.instance.qrcode.pairingCodeError = refusal;
         }
-      } else {
-        this.instance.qrcode.pairingCode = null;
-        this.instance.qrcode.pairingCodeError = null;
       }
 
       qrcode.toDataURL(qr, optsQrcode, (error, base64) => {
@@ -1072,27 +1082,18 @@ export class BaileysStartupService extends ChannelStartupService {
           const proxyUrls = text.split('\r\n');
           const rand = Math.floor(Math.random() * Math.floor(proxyUrls.length));
           const proxyUrl = 'http://' + proxyUrls[rand];
-          options = { agent: makeProxyAgent(proxyUrl), fetchAgent: makeProxyAgentUndici(proxyUrl) };
+          options = makeSocketProxyOptions(proxyUrl);
         } catch {
           this.localProxy.enabled = false;
         }
       } else {
-        options = {
-          agent: makeProxyAgent({
-            host: this.localProxy.host,
-            port: this.localProxy.port,
-            protocol: this.localProxy.protocol,
-            username: this.localProxy.username,
-            password: this.localProxy.password,
-          }),
-          fetchAgent: makeProxyAgentUndici({
-            host: this.localProxy.host,
-            port: this.localProxy.port,
-            protocol: this.localProxy.protocol,
-            username: this.localProxy.username,
-            password: this.localProxy.password,
-          }),
-        };
+        options = makeSocketProxyOptions({
+          host: this.localProxy.host,
+          port: this.localProxy.port,
+          protocol: this.localProxy.protocol,
+          username: this.localProxy.username,
+          password: this.localProxy.password,
+        });
       }
     }
 
@@ -1162,6 +1163,9 @@ export class BaileysStartupService extends ChannelStartupService {
     const client = makeWASocket(socketConfig);
     const generation = ++this.clientGeneration;
     this.client = client;
+    // This socket asks for its own pairing code, which replaces the previous one.
+    this.instance.qrcode.pairingCode = null;
+    this.instance.qrcode.pairingCodeError = null;
 
     // Report 'connecting' right away: until Baileys' first connection.update arrives the state would otherwise still
     // read 'close', and GET /instance/connect would start yet another socket.
@@ -1855,7 +1859,9 @@ export class BaileysStartupService extends ChannelStartupService {
       settings: any,
     ) => {
       try {
-        for (const received of messages) {
+        for (const envelope of messages) {
+          const received = unwrapEphemeral(envelope);
+
           if (
             received?.messageStubParameters?.some?.((param) =>
               [
@@ -2140,27 +2146,22 @@ export class BaileysStartupService extends ChannelStartupService {
             if (isMedia && created) {
               if (this.configService.get<S3>('S3').ENABLE) {
                 try {
+                  // Without media to upload the message still goes on to the webhook and the chatbots below.
+                  let media: Awaited<ReturnType<typeof this.getBase64FromMediaMessage>> = null;
+
                   if (isVideo && !this.configService.get<S3>('S3').SAVE_VIDEO) {
                     this.logger.warn('Video upload is disabled. Skipping video upload.');
-                    // Skip video upload by returning early from this block
-                    return;
-                  }
-
-                  const message: any = received;
-
-                  // Verificação adicional para garantir que há conteúdo de mídia real
-                  const hasRealMedia = this.hasValidMediaContent(message);
-
-                  if (!hasRealMedia) {
+                  } else if (!this.hasValidMediaContent(received)) {
                     this.logger.warn('Message detected as media but contains no valid media content');
                   } else {
-                    const media = await this.getBase64FromMediaMessage({ message }, true);
+                    media = await this.getBase64FromMediaMessage({ message: received as any }, true);
 
                     if (!media) {
                       this.logger.verbose('No valid media to upload (messageContextInfo only), skipping MinIO');
-                      return;
                     }
+                  }
 
+                  if (media) {
                     const { buffer, mediaType, fileName, size } = media;
                     const mimetype = mimeTypes.lookup(fileName).toString();
                     const fullName = join(
@@ -4721,7 +4722,12 @@ export class BaileysStartupService extends ChannelStartupService {
       // edited, ...); a wrapper with no inner message is kept as it is.
       msg.message = normalizeMessageContent(msg.message) ?? msg.message;
 
-      if ('messageContextInfo' in msg.message && Object.keys(msg.message).length === 1) {
+      // An own key: on a live (protobuf) message `in` also finds the prototype's default, so a message with a single
+      // field, such as a document unwrapped from its caption, would pass for one without content.
+      if (
+        Object.keys(msg.message).length === 1 &&
+        Object.prototype.hasOwnProperty.call(msg.message, 'messageContextInfo')
+      ) {
         this.logger.verbose('Message contains only messageContextInfo, skipping media processing');
         return null;
       }
@@ -5709,7 +5715,8 @@ export class BaileysStartupService extends ChannelStartupService {
     return 'edited';
   }
 
-  private prepareMessage(message: proto.IWebMessageInfo): any {
+  private prepareMessage(webMessage: proto.IWebMessageInfo): any {
+    const message = unwrapEphemeral(webMessage);
     const contentType = getContentType(message.message);
     const contentMsg = message?.message[contentType] as any;
 
