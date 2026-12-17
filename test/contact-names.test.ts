@@ -8,6 +8,7 @@ import {
   CONTACT_NAME_MAX,
   fallbackContactName,
   isPlaceholderContactName,
+  isUsernameOnlyUpdate,
   pickContactName,
   shouldReplaceContactName,
 } from '../src/api/integrations/channel/whatsapp/contact-names';
@@ -120,5 +121,19 @@ describe('bestNamesByJid', () => {
       [LID]: { name: 'Ana Silva', source: 'name' },
       'b@lid': { name: '~ Bia', source: 'notify' },
     });
+  });
+});
+
+describe('isUsernameOnlyUpdate', () => {
+  it('is true for the updates Baileys emits when it learns a username', () => {
+    assert.equal(isUsernameOnlyUpdate({ id: LID, username: 'ana.silva' }), true);
+    // a removed username is an explicit undefined
+    assert.equal(isUsernameOnlyUpdate({ id: LID, username: undefined }), true);
+  });
+
+  it('is false for an update that carries anything else', () => {
+    assert.equal(isUsernameOnlyUpdate({ id: LID, notify: '~ Ana' }), false);
+    assert.equal(isUsernameOnlyUpdate({ id: LID, username: 'ana.silva', notify: '~ Ana' }), false);
+    assert.equal(isUsernameOnlyUpdate({ id: LID, imgUrl: 'changed' }), false);
   });
 });

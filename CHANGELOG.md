@@ -1,3 +1,17 @@
+# 3.6.8 (2026-12-17)
+
+### Changed
+
+* **Baileys upgraded from 7.2.3 to 7.2.4.** Stored sessions keep working without a new QR scan. Both of our Baileys patches are still needed and carried over unchanged: the typed push-name presence and the ten-year history request.
+* **Lists sent with `POST /message/sendList` (and Typebot messages written with `[list]`) no longer render on the Android and iOS apps.** They still render on WhatsApp Web. Baileys 7.2.2 sent lists with the attributes WhatsApp adds for a business hosted by Meta, which made Android render them and showed recipients a "this business uses a secure service from Meta" notice. 7.2.4 stops claiming to be a Meta-hosted business and sends lists the way WhatsApp Web does. This is the behavior from before 3.6.6.
+* Notable upstream changes in 7.2.4:
+  * A scheduled message someone sends you is revealed when it is posted. Before, it stayed an unreadable `conditionalRevealMessage`. The revealed message goes to webhooks and chatbots; the stored row keeps the placeholder.
+  * Baileys refuses to send a raw `buttonsMessage`. Evolution never sends one: `sendButtons` builds a native flow message.
+
+### Fixed
+
+* **Learning usernames no longer creates contacts.** Baileys 7.2.4 emits `contacts.update` with only a username for every user whose username it learns, including every participant of every group on `GET /group/fetchAllGroups`. Evolution would have fetched a profile picture and inserted a nameless contact for each one. These updates are now skipped, since contacts don't store usernames.
+
 # 3.6.7 (2026-12-17)
 
 Fixes ported from upstream 2.4.0-rc3, adapted to this fork. The rest of that release is not merged: it pins Baileys 7.2.0 (without the 3.6.6 security fix) and requires activating a license.
