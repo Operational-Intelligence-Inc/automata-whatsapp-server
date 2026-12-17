@@ -103,3 +103,13 @@ export function bestNamesByJid(contacts: ContactNames[]): Map<string, PickedCont
   }
   return best;
 }
+
+/**
+ * Whether a `contacts.update` entry carries only a username. Since Baileys 7.2.4 the socket emits one for every user
+ * whose username it learns: from message keys, group metadata (every participant of every group on
+ * groupFetchAllParticipating) and the blocklist. "Contact" stores no username, so such an entry has nothing to save,
+ * and handling it would fetch a profile picture and insert a nameless row for each of those users.
+ */
+export function isUsernameOnlyUpdate(contact: object): boolean {
+  return Object.keys(contact).every((key) => key === 'id' || key === 'username');
+}

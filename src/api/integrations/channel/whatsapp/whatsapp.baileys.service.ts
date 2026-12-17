@@ -180,6 +180,7 @@ import {
   cleanChatName,
   cleanContactName,
   fallbackContactName,
+  isUsernameOnlyUpdate,
   PickedContactName,
   shouldReplaceContactName,
 } from './contact-names';
@@ -1602,7 +1603,10 @@ export class BaileysStartupService extends ChannelStartupService {
       }
     },
 
-    'contacts.update': async (contacts: Partial<Contact>[]) => {
+    'contacts.update': async (updates: Partial<Contact>[]) => {
+      const contacts = updates.filter((contact) => !isUsernameOnlyUpdate(contact));
+      if (!contacts.length) return;
+
       // Baileys sends the sender's push name as `notify` with every received message (keyed by their LID in a LID
       // group); name precedence and when a name may replace a stored one: see contact-names.ts.
       const names = bestNamesByJid(contacts);
