@@ -1,3 +1,21 @@
+# 3.6.7 (2026-12-17)
+
+Fixes ported from upstream 2.4.0-rc3, adapted to this fork. The rest of that release is not merged: it pins Baileys 7.2.0 (without the 3.6.6 security fix) and requires activating a license.
+
+### Fixed
+
+* **Sending media works on an instance with a proxy** (upstream #2734). Baileys uploads media with Node's `https`, which refused the kind of proxy agent it was given, so every upload failed (`ERR_INVALID_ARG_TYPE`) while text messages worked. Catalog queries still go through the proxy, and link previews now do too; before, they connected directly.
+* **Messages in chats with disappearing messages are read like any other** (upstream #2817). When one arrived inside an `ephemeralMessage` envelope, it was stored and sent to webhooks with `messageType: "ephemeralMessage"`. Its media was not uploaded to S3, added to the webhook as base64 or transcribed, and an edit was stored as a new message. It now has its real type, and an edit is applied to the original message. Messages already stored are not changed.
+* **A document with a caption is no longer lost when S3 is enabled** (upstream #2763). It was taken for a message without media, which also stopped its `messages.upsert` webhook, its chatbots, and the rest of its batch. A received video did the same with `S3_SAVE_VIDEO=false`. The video is still not uploaded, but the message is now delivered.
+* **`GROUPS_UPDATE` can be subscribed to** (#133, upstream #2652). The event list had a typo, `GROUP_UPDATE`, so no webhook or queue ever received `groups.update` (a group renamed, or its settings changed). `GROUP_UPDATE` is still accepted and is saved as `GROUPS_UPDATE`. Lists saved earlier with the old name work without being set again.
+* **A pairing code stays the same while it is being typed** (upstream #2912). A new code was requested at every QR refresh (45 seconds), which invalidated the one on screen and could get the account refused with `rate-overlimit`. It is now requested once per connection, and a refused request is not repeated until the next connection.
+
+### Upgrade notes
+
+* **Anyone subscribed to all events starts receiving `groups.update`.**
+* RabbitMQ: `.env.example` had `RABBITMQ_EVENTS_GROUP_UPDATE`, which was never read. Use `RABBITMQ_EVENTS_GROUPS_UPDATE`. In global mode with it enabled, the `group.update` queue created by earlier versions is no longer used and can be deleted.
+* SQS with a queue per instance: call `POST /sqs/set/{instance}` again to create the `groups_update` queue.
+
 # 3.6.6 (2026-12-15)
 
 ### Security
