@@ -1,3 +1,23 @@
+# 3.6.9 (2026-12-22)
+
+### Changed
+
+* **Baileys upgraded from 7.2.4 to 7.3.0.** Stored sessions keep working without a new QR scan. Both of our Baileys patches are still needed and carried over unchanged: the typed push-name presence and the ten-year history request.
+* Notable upstream changes in 7.3.0:
+  * Sending to a large group no longer blocks other sends, and LID chats stop fetching keys on every send.
+  * A message resent on a retry request goes only to the device that asked.
+  * App state sync no longer fails when two sync keys share an id. An account already stuck on "decryption failed" has to be linked again once.
+  * Group metadata gains `allowAdminReports` and `suspended`, and `groups.update` reports changes to them.
+* `sendButtons` and `sendList` send the same payload as before. The button and list fixes in 7.3.0 apply to messages built by Baileys, which these endpoints don't use.
+
+### Added
+
+* **`GET /group/findGroupInfos` and `GET /group/fetchAllGroups` return `suspended`**: `true` while WhatsApp has suspended the group. Baileys reads it from 7.3.0 on.
+
+### Fixed
+
+* **Deleting a contact on the phone no longer creates a contact.** Baileys 7.3.0 emits `contacts.update` with no name when a contact is deleted on another device. Evolution would have fetched its profile picture and, if it had no row, inserted one named by its number. These updates are now skipped like the username-only ones. A stored contact keeps its name.
+
 # 3.6.8 (2026-12-17)
 
 ### Changed

@@ -180,7 +180,7 @@ import {
   cleanChatName,
   cleanContactName,
   fallbackContactName,
-  isUsernameOnlyUpdate,
+  isEmptyContactUpdate,
   PickedContactName,
   shouldReplaceContactName,
 } from './contact-names';
@@ -1604,7 +1604,7 @@ export class BaileysStartupService extends ChannelStartupService {
     },
 
     'contacts.update': async (updates: Partial<Contact>[]) => {
-      const contacts = updates.filter((contact) => !isUsernameOnlyUpdate(contact));
+      const contacts = updates.filter((contact) => !isEmptyContactUpdate(contact));
       if (!contacts.length) return;
 
       // Baileys sends the sender's push name as `notify` with every received message (keyed by their LID in a LID
@@ -5319,6 +5319,7 @@ export class BaileysStartupService extends ChannelStartupService {
         isCommunity: group.isCommunity,
         isCommunityAnnounce: group.isCommunityAnnounce,
         linkedParent: group.linkedParent,
+        suspended: group.suspended,
       };
     } catch (error) {
       if (reply === 'inner') {
@@ -5401,6 +5402,7 @@ export class BaileysStartupService extends ChannelStartupService {
         isCommunity: group.isCommunity,
         isCommunityAnnounce: group.isCommunityAnnounce,
         linkedParent: group.linkedParent,
+        suspended: group.suspended,
       };
 
       if (getParticipants.getParticipants == 'true') {
