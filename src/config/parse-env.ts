@@ -6,3 +6,9 @@ export function nonNegativeInteger(value: string | undefined, fallback: number):
   const parsed = Number(value?.trim() || NaN);
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }
+
+/** A whole number above zero from an environment variable, or `fallback` when unset or not one. */
+export function positiveInteger(value: string | undefined, fallback: number): number {
+  const parsed = nonNegativeInteger(value, 0);
+  return parsed > 0 ? parsed : fallback;
+}
