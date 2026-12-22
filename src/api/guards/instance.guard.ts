@@ -45,6 +45,11 @@ export async function instanceExistsGuard(req: Request, _: Response, next: NextF
 export async function instanceLoggedGuard(req: Request, _: Response, next: NextFunction) {
   if (matchedRoute(req) === ROUTE_CREATE_INSTANCE) {
     const instance = req.body as InstanceDto;
+    // A name with surrounding spaces was stored as is and then unreachable by URL, which drops them (upstream #2546).
+    // Trimmed before the check, so " foo" cannot pass it and replace the loaded instance "foo".
+    if (typeof instance?.instanceName === 'string') {
+      instance.instanceName = instance.instanceName.trim();
+    }
     if (await getInstance(instance.instanceName)) {
       throw new ForbiddenException(`This name "${instance.instanceName}" is already in use.`);
     }

@@ -104,3 +104,20 @@ export function idOnlyQuery(instanceId: string, key: MessageKeyLike): Sql {
     LIMIT 1
   `;
 }
+
+/**
+ * The newest stored message of one chat, for archiveChat and markChatUnread when the caller gives no lastMessage.
+ *
+ * Prisma's filter `{ key: { remoteJid } }` is not a valid JSON filter, so that path threw a validation error on every
+ * call (upstream #2495). Upstream switched to Prisma's JSON `path` filter, which compares jsonb and cannot use the
+ * `"key"->>'remoteJid'` indexes; this form can.
+ */
+export function lastChatMessageQuery(instanceId: string, remoteJid: string): Sql {
+  return sqltag`
+    SELECT * FROM "Message"
+    WHERE "instanceId" = ${instanceId}
+    AND "key"->>'remoteJid' = ${remoteJid}
+    ORDER BY "messageTimestamp" DESC, "id" DESC
+    LIMIT 1
+  `;
+}

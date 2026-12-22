@@ -95,8 +95,10 @@ import { createJid } from '@utils/createJid';
 import { fetchLatestWaWebVersion } from '@utils/fetchLatestWaWebVersion';
 import { makeProxyAgent, makeSocketProxyOptions } from '@utils/makeProxyAgent';
 import { getOnWhatsappCache, saveOnWhatsappCache } from '@utils/onWhatsappCache';
+import { sendsReadReceipt } from '@utils/read-receipts';
 import { sentStatusAdvances, sentStatusesBelow, status } from '@utils/renderStatus';
 import { safeFetchMedia, SafeFetchMediaResult, UnsafeMediaUrlError } from '@utils/safeFetchMedia';
+import { mediaFileName, mentionsEveryone } from '@utils/send-message-options';
 import { sendTelemetry } from '@utils/sendTelemetry';
 import { stripNul } from '@utils/strip-nul';
 import useMultiFileAuthStatePrisma from '@utils/use-multi-file-auth-state-prisma';
@@ -173,6 +175,7 @@ import { v4 } from 'uuid';
 import { BaileysEventQueue, EventMap, HistoryPart, QueueItemContext } from './baileys-event-queue';
 import { BaileysMessageProcessor } from './baileysMessage.processor';
 import { chooseBrowserIdentity, CREDS_IDENTITY_KEY, DESKTOP_IDENTITY } from './browser.identity';
+import { callReplyJid } from './call-reply';
 import { ConnectionHealth, ConnectionHealthReport, LiveState } from './connection-health';
 import { ConnectionWatchdog, WATCHDOG_CHECK_INTERVAL_MS, WatchdogReport } from './connection-watchdog';
 import {
@@ -184,12 +187,14 @@ import {
   PickedContactName,
   shouldReplaceContactName,
 } from './contact-names';
+import { fullGroupMetadata } from './group-metadata-update';
 import { groupQueryFailureOf } from './group-query-error';
 import { insertUnlessStored } from './message-insert';
-import { alternateChatQuery, fullKeyQuery, hasChat, idOnlyQuery } from './message-lookup';
+import { alternateChatQuery, fullKeyQuery, hasChat, idOnlyQuery, lastChatMessageQuery } from './message-lookup';
 import { pairingRefusalOf } from './pairing-refusal';
 import { PendingMessageUpdates } from './pending-message-updates';
 import { decideOnClose, nextConflictCount, reconnectDelayMs, STABLE_CONNECTION_MS } from './reconnect.policy';
+import { isAnimatedSticker, isAnimatedWebp } from './sticker-animation';
 import { unwrapEphemeral } from './unwrap-ephemeral';
 import { useVoiceCallsBaileys } from './voiceCalls/useVoiceCallsBaileys';
 
@@ -547,7 +552,26 @@ export class BaileysStartupService extends ChannelStartupService {
   public async logoutInstance() {
     this.stopBackgroundWork();
     this.messageProcessor.onDestroy();
-    await this.client?.logout('Log out instance: ' + this.instanceName);
+
+    // An instance that stays `connecting` through an outage has a dead socket, and Baileys' logout throws "Connection
+    // Closed" on it. The reconnect loop is already stopped, so throwing here would leave the instance neither connected
+    // nor logged out, and DELETE would fail with it (upstream #2501). Do what the loggedOut close would have done, then
+    // remove the credentials as usual.
+    try {
+      await this.client?.logout('Log out instance: ' + this.instanceName);
+    } catch (error) {
+      this.logger.warn(
+        `logout: could not tell WhatsApp (${error?.message ?? error}); removing the stored session anyway`,
+      );
+      this.teardownClient();
+      this.stateConnection = { state: 'close', statusReason: DisconnectReason.loggedOut };
+      try {
+        await this.markClosed(DisconnectReason.loggedOut);
+      } catch (markError) {
+        this.logger.error(`logout: failed to record the closed status: ${markError?.message ?? markError}`);
+      }
+      this.eventEmitter.emit('logout.instance', this.instance.name, 'inner');
+    }
 
     this.client?.ws?.close();
 
@@ -573,10 +597,8 @@ export class BaileysStartupService extends ChannelStartupService {
       await authState.removeCreds();
     }
 
-    const sessionExists = await this.prismaRepository.session.findFirst({ where: { sessionId: this.instanceId } });
-    if (sessionExists) {
-      await this.prismaRepository.session.delete({ where: { sessionId: this.instanceId } });
-    }
+    // deleteMany: the logout.instance cleanup may delete the same row meanwhile, and delete() throws when it is gone.
+    await this.prismaRepository.session.deleteMany({ where: { sessionId: this.instanceId } });
 
     await this.clearEventQueue();
   }
@@ -886,34 +908,39 @@ export class BaileysStartupService extends ChannelStartupService {
    * another chat's message when ids collide; the query is ordered so it at least returns the same row every time.
    * Use getMessageByFullKey when the caller knows the chat. Baileys' getMessage callback stays on this path
    * because it may pass the PN JID for a row stored under the LID (#86).
+   *
+   * Returns undefined when nothing is stored. It used to return an empty text message instead, which Baileys takes as
+   * found: a retry receipt for a message we no longer have was answered by sending the contact an empty message.
    */
   private async getMessage(key: proto.IMessageKey, full = false) {
     try {
       const webMessageInfo = (await this.prismaRepository.$queryRaw(
         idOnlyQuery(this.instanceId, key),
       )) as proto.IWebMessageInfo[];
+      const stored = webMessageInfo[0];
 
-      if (full) {
-        return webMessageInfo[0];
+      if (!stored || full) {
+        return stored;
       }
-      if (webMessageInfo[0].message?.pollCreationMessage) {
-        const messageSecretBase64 = webMessageInfo[0].message?.messageContextInfo?.messageSecret;
+      if (stored.message?.pollCreationMessage) {
+        const messageSecretBase64 = stored.message?.messageContextInfo?.messageSecret;
 
         if (typeof messageSecretBase64 === 'string') {
           const messageSecret = Buffer.from(messageSecretBase64, 'base64');
 
           const msg = {
             messageContextInfo: { messageSecret },
-            pollCreationMessage: webMessageInfo[0].message?.pollCreationMessage,
+            pollCreationMessage: stored.message?.pollCreationMessage,
           };
 
           return msg;
         }
       }
 
-      return webMessageInfo[0].message;
-    } catch {
-      return { conversation: '' };
+      return stored.message ?? undefined;
+    } catch (error) {
+      this.logger.warn(`getMessage: lookup of a stored message failed: ${error?.message ?? error}`);
+      return undefined;
     }
   }
 
@@ -1062,7 +1089,7 @@ export class BaileysStartupService extends ChannelStartupService {
       this.logger.info(`Browser: ${identity.browser}${identity.desktop ? ' (Desktop identity for full history)' : ''}`);
     }
 
-    const baileysVersion = await fetchLatestWaWebVersion({});
+    const baileysVersion = await fetchLatestWaWebVersion();
     const version = baileysVersion.version;
     const log = `Baileys version: ${version.join('.')}`;
 
@@ -2523,7 +2550,8 @@ export class BaileysStartupService extends ChannelStartupService {
 
       groupMetadataUpdate.forEach((group) => {
         if (isJidGroup(group.id)) {
-          this.updateGroupMetadataCache(group.id);
+          // Full metadata is cached as is; a partial update refetches the group.
+          this.updateGroupMetadataCache(group.id, fullGroupMetadata(group));
         }
       });
     },
@@ -2714,16 +2742,21 @@ export class BaileysStartupService extends ChannelStartupService {
           const call = events.call[0];
 
           if (settings?.rejectCall && call.status == 'offer') {
-            this.client.rejectCall(call.id, call.from);
+            Promise.resolve(this.client.rejectCall(call.id, call.from)).catch((error) =>
+              this.logger.warn(`rejectCall failed for call ${call.id}: ${error?.message ?? error}`),
+            );
           }
 
           if (settings?.msgCall?.trim().length > 0 && call.status == 'offer') {
-            if (call.from.endsWith('@lid')) {
-              call.from = await this.client.signalRepository.lidMapping.getPNForLID(call.from as string);
-            }
-            const msg = await this.client.sendMessage(call.from, { text: settings.msgCall });
+            // A failed reply must not drop the CALL webhook below.
+            try {
+              const to = await callReplyJid(call, (lid) => this.client.signalRepository.lidMapping.getPNForLID(lid));
+              const msg = await this.client.sendMessage(to, { text: settings.msgCall });
 
-            this.client.ev.emit('messages.upsert', { messages: [msg], type: 'notify' });
+              this.client.ev.emit('messages.upsert', { messages: [msg], type: 'notify' });
+            } catch (error) {
+              this.logger.warn(`msgCall not sent for call ${call.id}: ${error?.message ?? error}`);
+            }
           }
 
           this.sendDataWebhook(Events.CALL, call);
@@ -3270,7 +3303,7 @@ export class BaileysStartupService extends ChannelStartupService {
           throw new NotFoundException('Group not found');
         }
 
-        if (options?.mentionsEveryOne) {
+        if (options?.mentionsEveryOne === true) {
           mentions = group.participants.map((participant) => participant.id);
         } else if (options?.mentioned?.length) {
           mentions = options.mentioned.map((mention) => {
@@ -3539,7 +3572,7 @@ export class BaileysStartupService extends ChannelStartupService {
         presence: 'composing',
         quoted: data?.quoted,
         linkPreview: data?.linkPreview,
-        mentionsEveryOne: data?.mentionsEveryOne,
+        mentionsEveryOne: mentionsEveryone(data),
         mentioned: data?.mentioned,
       },
       isIntegration,
@@ -3555,7 +3588,7 @@ export class BaileysStartupService extends ChannelStartupService {
         presence: 'composing',
         quoted: data?.quoted,
         linkPreview: data?.linkPreview,
-        mentionsEveryOne: data?.mentionsEveryOne,
+        mentionsEveryOne: mentionsEveryone(data),
         mentioned: data?.mentioned,
       },
     );
@@ -3643,6 +3676,7 @@ export class BaileysStartupService extends ChannelStartupService {
 
   private async prepareMediaMessage(mediaMessage: MediaMessage) {
     try {
+      mediaMessage.fileName = mediaFileName(mediaMessage);
       const type = mediaMessage.mediatype === 'ptv' ? 'video' : mediaMessage.mediatype;
 
       // Tenant-supplied URLs are downloaded here (SSRF-checked) and handed to Baileys as a Buffer.
@@ -3790,7 +3824,7 @@ export class BaileysStartupService extends ChannelStartupService {
         imageBuffer = (await this.fetchMediaUrl(url)).buffer;
       }
 
-      const isAnimated = this.isAnimated(image, imageBuffer);
+      const isAnimated = isAnimatedSticker(image, imageBuffer);
 
       if (isAnimated) {
         return await sharp(imageBuffer, { animated: true }).webp({ quality: 80 }).toBuffer();
@@ -3803,22 +3837,6 @@ export class BaileysStartupService extends ChannelStartupService {
     }
   }
 
-  private isAnimatedWebp(buffer: Buffer): boolean {
-    if (buffer.length < 12) return false;
-
-    return buffer.indexOf(Buffer.from('ANIM')) !== -1;
-  }
-
-  private isAnimated(image: string, buffer: Buffer): boolean {
-    const lowerCaseImage = image.toLowerCase();
-
-    if (lowerCaseImage.includes('.gif')) return true;
-
-    if (lowerCaseImage.includes('.webp')) return this.isAnimatedWebp(buffer);
-
-    return false;
-  }
-
   public async mediaSticker(data: SendStickerDto, file?: any) {
     const mediaData: SendStickerDto = { ...data };
 
@@ -3828,14 +3846,16 @@ export class BaileysStartupService extends ChannelStartupService {
       ? Buffer.from(data.sticker, 'base64')
       : await this.convertToWebP(data.sticker);
     const gifPlayback = data.sticker.includes('.gif');
+    // WhatsApp plays a sticker only when the StickerMessage says it is animated (upstream #2798).
+    const isAnimated = isAnimatedWebp(convert);
     const result = await this.sendMessageWithTyping(
       data.number,
-      { sticker: convert, gifPlayback },
+      { sticker: convert, gifPlayback, ...(isAnimated ? { isAnimated: true } : {}) },
       {
         delay: data?.delay,
         presence: 'composing',
         quoted: data?.quoted,
-        mentionsEveryOne: data?.mentionsEveryOne,
+        mentionsEveryOne: mentionsEveryone(data),
         mentioned: data?.mentioned,
       },
     );
@@ -3857,7 +3877,7 @@ export class BaileysStartupService extends ChannelStartupService {
         delay: data?.delay,
         presence: 'composing',
         quoted: data?.quoted,
-        mentionsEveryOne: data?.mentionsEveryOne,
+        mentionsEveryOne: mentionsEveryone(data),
         mentioned: data?.mentioned,
       },
       isIntegration,
@@ -3873,7 +3893,7 @@ export class BaileysStartupService extends ChannelStartupService {
       mediatype: 'ptv',
       delay: data?.delay,
       quoted: data?.quoted,
-      mentionsEveryOne: data?.mentionsEveryOne,
+      mentionsEveryOne: mentionsEveryone(data),
       mentioned: data?.mentioned,
     };
 
@@ -3888,7 +3908,7 @@ export class BaileysStartupService extends ChannelStartupService {
         delay: data?.delay,
         presence: 'composing',
         quoted: data?.quoted,
-        mentionsEveryOne: data?.mentionsEveryOne,
+        mentionsEveryOne: mentionsEveryone(data),
         mentioned: data?.mentioned,
       },
       isIntegration,
@@ -4080,7 +4100,7 @@ export class BaileysStartupService extends ChannelStartupService {
         const result = this.sendMessageWithTyping<AnyMessageContent>(
           data.number,
           { audio: convert, ptt: true, mimetype: 'audio/ogg; codecs=opus' },
-          { presence: 'recording', delay: data?.delay },
+          { presence: 'recording', delay: data?.delay, quoted: data?.quoted },
           isIntegration,
         );
 
@@ -4097,7 +4117,7 @@ export class BaileysStartupService extends ChannelStartupService {
         ptt: true,
         mimetype: 'audio/ogg; codecs=opus',
       },
-      { presence: 'recording', delay: data?.delay },
+      { presence: 'recording', delay: data?.delay, quoted: data?.quoted },
       isIntegration,
     );
   }
@@ -4211,7 +4231,7 @@ export class BaileysStartupService extends ChannelStartupService {
         delay: data?.delay,
         presence: 'composing',
         quoted: data?.quoted,
-        mentionsEveryOne: data?.mentionsEveryOne,
+        mentionsEveryOne: mentionsEveryone(data),
         mentioned: data?.mentioned,
       });
     }
@@ -4263,7 +4283,7 @@ export class BaileysStartupService extends ChannelStartupService {
       delay: data?.delay,
       presence: 'composing',
       quoted: data?.quoted,
-      mentionsEveryOne: data?.mentionsEveryOne,
+      mentionsEveryOne: mentionsEveryone(data),
       mentioned: data?.mentioned,
     });
   }
@@ -4283,7 +4303,7 @@ export class BaileysStartupService extends ChannelStartupService {
         delay: data?.delay,
         presence: 'composing',
         quoted: data?.quoted,
-        mentionsEveryOne: data?.mentionsEveryOne,
+        mentionsEveryOne: mentionsEveryone(data),
         mentioned: data?.mentioned,
       },
     );
@@ -4306,7 +4326,7 @@ export class BaileysStartupService extends ChannelStartupService {
         delay: data?.delay,
         presence: 'composing',
         quoted: data?.quoted,
-        mentionsEveryOne: data?.mentionsEveryOne,
+        mentionsEveryOne: mentionsEveryone(data),
         mentioned: data?.mentioned,
       },
     );
@@ -4533,7 +4553,7 @@ export class BaileysStartupService extends ChannelStartupService {
     try {
       const keys: proto.IMessageKey[] = [];
       data.readMessages.forEach((read) => {
-        if (isJidGroup(read.remoteJid) || isPnUser(read.remoteJid)) {
+        if (sendsReadReceipt(read.remoteJid)) {
           keys.push({ remoteJid: read.remoteJid, fromMe: read.fromMe, id: read.id });
         }
       });
@@ -4545,24 +4565,12 @@ export class BaileysStartupService extends ChannelStartupService {
   }
 
   public async getLastMessage(number: string) {
-    const where: any = { key: { remoteJid: number }, instanceId: this.instance.id };
+    const [lastMessage] = (await this.prismaRepository.$queryRaw(
+      lastChatMessageQuery(this.instanceId, createJid(number)),
+    )) as Message[];
 
-    const messages = await this.prismaRepository.message.findMany({
-      where,
-      orderBy: { messageTimestamp: 'desc' },
-      take: 1,
-    });
-
-    if (messages.length === 0) {
+    if (!lastMessage) {
       throw new NotFoundException('Messages not found');
-    }
-
-    let lastMessage = messages.pop();
-
-    for (const message of messages) {
-      if (message.messageTimestamp >= lastMessage.messageTimestamp) {
-        lastMessage = message;
-      }
     }
 
     return lastMessage as unknown as LastMessage;
@@ -5150,9 +5158,9 @@ export class BaileysStartupService extends ChannelStartupService {
   }
 
   // Group
-  private async updateGroupMetadataCache(groupJid: string) {
+  private async updateGroupMetadataCache(groupJid: string, metadata?: GroupMetadata) {
     try {
-      const meta = await this.client.groupMetadata(groupJid);
+      const meta = metadata ?? (await this.client.groupMetadata(groupJid));
 
       const cacheConf = this.configService.get<CacheConf>('CACHE');
 

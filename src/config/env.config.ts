@@ -7,6 +7,8 @@ import { parsePurgeFlag } from '@utils/onWhatsappCachePurge';
 import { isBooleanString } from 'class-validator';
 import dotenv from 'dotenv';
 
+import { nonNegativeInteger } from './parse-env';
+
 dotenv.config();
 
 // Global API keys that are published in this repository (example env files, manifests) or were a hardcoded fallback.
@@ -927,7 +929,8 @@ export class ConfigService {
         },
         LOCAL: {
           ENABLED: process.env?.CACHE_LOCAL_ENABLED === 'true',
-          TTL: Number.parseInt(process.env?.CACHE_REDIS_TTL) || 86400,
+          // Used to read CACHE_REDIS_TTL (upstream #2760). 0 keeps entries until restart (upstream #2910).
+          TTL: nonNegativeInteger(process.env?.CACHE_LOCAL_TTL, 86400),
         },
       },
       EVENT_QUEUE: {
