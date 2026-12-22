@@ -1,3 +1,30 @@
+# 3.6.10 (2026-12-22)
+
+More fixes ported from upstream 2.4.0, adapted to this fork, and one fix of our own. The rest of that release is still not merged (license activation, Express 5, Prisma 7, Baileys 7.2.0).
+
+### Security
+
+* **An instance token can no longer delete or close another instance's bot sessions.** `POST /{bot}/changeStatus/{instance}` with `status: "delete"` or `"closed"` matched sessions by phone number alone, across every instance. EvolutionBot's route is always mounted, so any instance token could do this. Changes are now limited to the caller's instance. Upstream has the same bug.
+
+### Fixed
+
+* **Logout and delete work when the instance's socket is already dead** (upstream #2501, #2520, #2508). An instance left `connecting` through an outage made `DELETE /instance/delete` and `DELETE /instance/logout` fail with `Connection Closed`. Its reconnect loop had already been stopped, so it was left neither connected nor removed. Its stored session is now removed anyway. If one cleanup step fails (for example Redis being down), the others still run and the instance is still removed from memory.
+* **Read receipts are sent in LID chats** (upstream #2418). `POST /chat/markMessageAsRead` dropped every message whose chat was an `@lid` JID, without an error. Most one-to-one chats are now LID chats.
+* **A contact asking us to resend a message we no longer have gets nothing, instead of an empty message** (upstream #2859). Baileys' `getMessage` callback answered a lookup miss with an empty text, which Baileys sent.
+* **`GET /` no longer fetches `web.whatsapp.com/sw.js` on every request** (upstream #2831). The route needs no API key. The WhatsApp Web version is now kept for an hour and looked up once for concurrent callers, and each lookup gives up after 10 seconds. A hung lookup used to hold up creating that instance's socket. When the lookup fails, the last version read is used, then Baileys' version, and it is retried after a minute.
+* **`mentionsEveryOne: "false"` no longer mentions the whole group** (upstream #2470). Only `true`, or the string `"true"`, counts. `everyOne`, the name the request schema declares, now works too (upstream #2471), and `filename` is accepted for `fileName`.
+* **Connecting an account with many groups no longer fetches each group again** (upstream #2797). The full metadata Baileys emits as `groups.update` is cached as is, which avoids `rate-overlimit`. A rename or settings change still refetches that group.
+* **`archiveChat` and `markChatUnread` without `lastMessage` work** (upstream #2495). Looking up the chat's last message always threw a Prisma validation error. The new query is served by the existing `(instanceId, remoteJid)` index.
+* **A call from a LID with no known phone number no longer drops the `CALL` webhook** (upstream #2847). With `msgCall` set, the reply was sent to `null`, which threw. The reply now goes to the LID, and a failed reply is logged.
+* **`CACHE_LOCAL_TTL` is read** (upstream #2760, #2910). The local cache used `CACHE_REDIS_TTL`. `0` keeps entries until restart.
+* **Smaller fixes:** audio replies are threaded (`quoted` was dropped, upstream #2516). Instance names are trimmed before the name check, so a name with surrounding spaces is no longer stored unreachable (upstream #2546). Animated GIF or WebP stickers sent as base64 stay animated (upstream #2798).
+
+### Upgrade notes
+
+* **`CALL` webhook:** with `msgCall` set, `from` used to be replaced by the caller's phone number when it was known. It is now the JID the call came from, as without `msgCall`. `callerPn` still carries the phone number when WhatsApp sends it.
+* **Mentions:** a client that sends `everyOne: true` starts mentioning the whole group. Values other than `true`/`"true"` no longer do.
+* **Local cache:** if `CACHE_REDIS_TTL` was set to tune the local cache, set `CACHE_LOCAL_TTL` instead.
+
 # 3.6.9 (2026-12-22)
 
 ### Changed
