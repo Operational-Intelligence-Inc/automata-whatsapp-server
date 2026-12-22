@@ -7,7 +7,7 @@ import { parsePurgeFlag } from '@utils/onWhatsappCachePurge';
 import { isBooleanString } from 'class-validator';
 import dotenv from 'dotenv';
 
-import { nonNegativeInteger } from './parse-env';
+import { nonNegativeInteger, positiveInteger } from './parse-env';
 
 dotenv.config();
 
@@ -48,6 +48,8 @@ export type HttpServer = {
   URL: string;
   DISABLE_DOCS: boolean;
   DISABLE_MANAGER: boolean;
+  /** Milliseconds an idle keep-alive connection stays open (Node's own default is 5 s). */
+  KEEPALIVE_TIMEOUT: number;
 };
 
 export type HttpMethods = 'POST' | 'GET' | 'PUT' | 'DELETE';
@@ -401,6 +403,7 @@ export type Dify = { ENABLED: boolean };
 export type N8n = { ENABLED: boolean };
 export type Evoai = { ENABLED: boolean };
 export type Flowise = { ENABLED: boolean };
+export type EvolutionBotConf = { ENABLED: boolean };
 
 export type S3 = {
   ACCESS_KEY: string;
@@ -435,6 +438,8 @@ export type Proxy = {
   PROTOCOL?: string;
   USERNAME?: string;
   PASSWORD?: string;
+  /** Lets an instance proxy point at a private or internal address. Off: a tenant must not reach this network. */
+  ALLOW_PRIVATE_HOST: boolean;
 };
 
 export type AudioConverter = {
@@ -487,6 +492,7 @@ export interface Env {
   N8N: N8n;
   EVOAI: Evoai;
   FLOWISE: Flowise;
+  EVOLUTIONBOT: EvolutionBotConf;
   CACHE: CacheConf;
   EVENT_QUEUE: EventQueueConf;
   S3?: S3;
@@ -532,6 +538,7 @@ export class ConfigService {
         URL: process.env.SERVER_URL,
         DISABLE_DOCS: process.env?.SERVER_DISABLE_DOCS === 'true',
         DISABLE_MANAGER: process.env?.SERVER_DISABLE_MANAGER === 'true',
+        KEEPALIVE_TIMEOUT: positiveInteger(process.env?.SERVER_KEEPALIVE_TIMEOUT, 95_000),
       },
       CORS: {
         ORIGIN: process.env.CORS_ORIGIN?.split(',') || ['*'],
@@ -919,6 +926,9 @@ export class ConfigService {
       FLOWISE: {
         ENABLED: process.env?.FLOWISE_ENABLED === 'true',
       },
+      EVOLUTIONBOT: {
+        ENABLED: process.env?.EVOLUTIONBOT_ENABLED === 'true',
+      },
       CACHE: {
         REDIS: {
           ENABLED: process.env?.CACHE_REDIS_ENABLED === 'true',
@@ -974,6 +984,7 @@ export class ConfigService {
         PROTOCOL: process.env?.PROXY_PROTOCOL,
         USERNAME: process.env?.PROXY_USERNAME,
         PASSWORD: process.env?.PROXY_PASSWORD,
+        ALLOW_PRIVATE_HOST: process.env?.PROXY_ALLOW_PRIVATE_HOST === 'true',
       },
       AUDIO_CONVERTER: {
         API_URL: process.env?.API_AUDIO_CONVERTER,

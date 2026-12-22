@@ -154,6 +154,12 @@ async function bootstrap() {
     server = ServerUP[httpServer.TYPE];
   }
 
+  // Outlive the idle timeout of the proxy in front (Railway's edge) and of pooled clients, so they close an idle
+  // connection first and never reuse one just as Node closes it, which they report as a 502 or ECONNRESET.
+  // headersTimeout must stay above keepAliveTimeout.
+  server.keepAliveTimeout = httpServer.KEEPALIVE_TIMEOUT;
+  server.headersTimeout = httpServer.KEEPALIVE_TIMEOUT + 1000;
+
   eventManager.init(server);
 
   const sentryConfig = configService.get<SentryConfig>('SENTRY');

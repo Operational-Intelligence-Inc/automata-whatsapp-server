@@ -70,11 +70,45 @@ function mappedIPv4(address: string): string | null {
   return `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
 }
 
+// The well-known NAT64 prefix (RFC 6052) carries an IPv4 address in its last 32 bits, which a NAT64 gateway
+// connects to. It is judged by that address, so 64:ff9b::a00:1 is blocked as 10.0.0.1 is.
+const nat64 = new BlockList();
+nat64.addSubnet('64:ff9b::', 96, 'ipv6');
+
+/** The eight 16-bit groups of an IPv6 address, or null if it does not parse. */
+function ipv6Groups(address: string): number[] | null {
+  let text = address.replace(/%.*$/, '');
+  const dotted = /(\d+\.\d+\.\d+\.\d+)$/.exec(text);
+  if (dotted) {
+    if (isIP(dotted[1]) !== 4) return null;
+    const [a, b, c, d] = dotted[1].split('.').map(Number);
+    text = `${text.slice(0, -dotted[1].length)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
+  if (fill < 0) return null;
+  const parts = [...head, ...Array<string>(fill).fill('0'), ...tail];
+  if (parts.length !== 8 || !parts.every((part) => /^[0-9a-f]{1,4}$/i.test(part))) return null;
+  return parts.map((part) => parseInt(part, 16));
+}
+
+/** Returns the IPv4 address embedded in a NAT64 (64:ff9b::/96) address. */
+function nat64IPv4(address: string): string | null {
+  if (!nat64.check(address, 'ipv6')) return null;
+  const groups = ipv6Groups(address);
+  if (!groups) return null;
+  const [hi, lo] = groups.slice(6);
+  return `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
+}
+
 export function isBlockedAddress(address: string): boolean {
   const family = isIP(address);
   if (family === 4) return blockList.check(address, 'ipv4');
   if (family === 6) {
-    const v4 = mappedIPv4(address);
+    const v4 = mappedIPv4(address) ?? nat64IPv4(address);
     if (v4) return blockList.check(v4, 'ipv4');
     return blockList.check(address, 'ipv6');
   }
@@ -118,6 +152,42 @@ const pinnedLookup: LookupFunction = (hostname, options, callback) => {
     })
     .catch((err) => callback(err, undefined, undefined));
 };
+
+export class UnsafeHostError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnsafeHostError';
+  }
+}
+
+export type HostLookup = (hostname: string) => Promise<{ address: string; family: number }[]>;
+
+/**
+ * Resolves a host the server is about to connect to on a tenant's behalf (a proxy, for one) and returns the address
+ * to connect to, so the connection uses exactly what was checked. Throws UnsafeHostError if the host does not
+ * resolve, or if any address it resolves to is not public: a tenant must not reach the server's own network.
+ */
+export async function resolvePublicHost(host: string, lookup: HostLookup = resolveAll): Promise<string> {
+  const hostname = (host ?? '').trim().replace(/^\[(.*)\]$/, '$1');
+  if (!hostname) throw new UnsafeHostError('Host is empty');
+
+  let addresses: string[];
+  if (isIP(hostname)) {
+    addresses = [hostname];
+  } else {
+    try {
+      addresses = (await lookup(hostname)).map((a) => a.address);
+    } catch {
+      throw new UnsafeHostError(`Could not resolve host ${hostname}`);
+    }
+  }
+
+  if (!addresses.length) throw new UnsafeHostError(`Could not resolve host ${hostname}`);
+  if (addresses.some(isBlockedAddress)) {
+    throw new UnsafeHostError(`Host ${hostname} resolves to a non-public address`);
+  }
+  return addresses[0];
+}
 
 const httpAgent = new HttpAgent({ lookup: pinnedLookup });
 const httpsAgent = new HttpsAgent({ lookup: pinnedLookup });

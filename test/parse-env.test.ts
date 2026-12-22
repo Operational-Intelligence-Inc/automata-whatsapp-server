@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { nonNegativeInteger } from '../src/config/parse-env';
+import { nonNegativeInteger, positiveInteger } from '../src/config/parse-env';
 
 describe('nonNegativeInteger (CACHE_LOCAL_TTL, #2910)', () => {
   it('keeps 0, which means no expiry for the local cache', () => {
@@ -19,5 +19,18 @@ describe('nonNegativeInteger (CACHE_LOCAL_TTL, #2910)', () => {
     assert.equal(nonNegativeInteger('-1', 86400), 86400);
     assert.equal(nonNegativeInteger('1.5', 86400), 86400);
     assert.equal(nonNegativeInteger('abc', 86400), 86400);
+  });
+});
+
+describe('positiveInteger (SERVER_KEEPALIVE_TIMEOUT, upstream #2813)', () => {
+  it('reads a whole number above zero', () => {
+    assert.equal(positiveInteger('65000', 95000), 65000);
+  });
+
+  it('falls back on 0, which would turn keep-alive off, and on anything that is not a whole number', () => {
+    assert.equal(positiveInteger('0', 95000), 95000);
+    assert.equal(positiveInteger(undefined, 95000), 95000);
+    assert.equal(positiveInteger('-5', 95000), 95000);
+    assert.equal(positiveInteger('95s', 95000), 95000);
   });
 });

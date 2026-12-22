@@ -2,7 +2,17 @@ import { ChatwootRouter } from '@api/integrations/chatbot/chatwoot/routes/chatwo
 import { DifyRouter } from '@api/integrations/chatbot/dify/routes/dify.router';
 import { OpenaiRouter } from '@api/integrations/chatbot/openai/routes/openai.router';
 import { TypebotRouter } from '@api/integrations/chatbot/typebot/routes/typebot.router';
-import { Chatwoot, configService, Dify, Evoai, Flowise, N8n, Openai, Typebot } from '@config/env.config';
+import {
+  Chatwoot,
+  configService,
+  Dify,
+  Evoai,
+  EvolutionBotConf,
+  Flowise,
+  N8n,
+  Openai,
+  Typebot,
+} from '@config/env.config';
 import { Router } from 'express';
 
 import { EvoaiRouter } from './evoai/routes/evoai.router';
@@ -16,11 +26,11 @@ export class ChatbotRouter {
   constructor(...guards: any[]) {
     this.router = Router();
 
-    // EvolutionBot has no enable flag, so it is always mounted.
-    this.router.use('/evolutionBot', new EvolutionBotRouter(...guards).router);
-
     // Only mount an integration's routes (including unauthenticated ones such as the Chatwoot webhook)
     // when the operator has enabled it, so disabled integrations add no reachable attack surface.
+    if (configService.get<EvolutionBotConf>('EVOLUTIONBOT').ENABLED) {
+      this.router.use('/evolutionBot', new EvolutionBotRouter(...guards).router);
+    }
     if (configService.get<Chatwoot>('CHATWOOT').ENABLED) {
       this.router.use('/chatwoot', new ChatwootRouter(...guards).router);
     }

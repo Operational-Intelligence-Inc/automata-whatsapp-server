@@ -24,6 +24,7 @@ import { AudioConverter, Chatwoot, ConfigService, Database, Openai, S3, WaBusine
 import { BadRequestException, InternalServerErrorException } from '@exceptions';
 import { createJid } from '@utils/createJid';
 import { status } from '@utils/renderStatus';
+import { safeFetchMedia, UnsafeMediaUrlError } from '@utils/safeFetchMedia';
 import { sendTelemetry } from '@utils/sendTelemetry';
 import axios from 'axios';
 import { arrayUnique, isURL } from 'class-validator';
@@ -1200,8 +1201,8 @@ export class BusinessStartupService extends ChannelStartupService {
 
       if (isFile === false) {
         if (isURL(mediaMessage.media)) {
-          const response = await axios.get(mediaMessage.media, { responseType: 'arraybuffer' });
-          const buffer = Buffer.from(response.data, 'base64');
+          // Tenant-supplied URL: fetched through the SSRF guard.
+          const { buffer } = await safeFetchMedia(mediaMessage.media);
           formData.append('file', buffer, {
             filename: mediaMessage.fileName || 'media',
             contentType: mediaMessage.mimetype,
@@ -1235,7 +1236,8 @@ export class BusinessStartupService extends ChannelStartupService {
       const res = await axios.post(url, formData, { headers });
       return res.data.id;
     } catch (error) {
-      this.logger.error(error.response.data);
+      if (error instanceof UnsafeMediaUrlError) throw new BadRequestException(error.message);
+      this.logger.error(error?.response?.data ?? error?.message);
       throw new InternalServerErrorException(error?.toString() || error);
     }
   }
@@ -1282,6 +1284,7 @@ export class BusinessStartupService extends ChannelStartupService {
       return prepareMedia;
     } catch (error) {
       this.logger.error(error);
+      if (error instanceof BadRequestException) throw error;
       throw new InternalServerErrorException(error?.toString() || error);
     }
   }
