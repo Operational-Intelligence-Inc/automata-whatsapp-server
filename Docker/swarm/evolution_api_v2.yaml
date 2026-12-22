@@ -2,7 +2,7 @@ version: "3.7"
 
 services:
   evolution_v2:
-    image: ghcr.io/operational-intelligence-inc/evolution-api-reforged:3.0.0
+    image: ghcr.io/operational-intelligence-inc/automata-whatsapp-server:3.6.10
     volumes:
       - evolution_instances:/evolution/instances
     networks:
