@@ -11,6 +11,7 @@ import { Events, Integration, wa } from '@api/types/wa.types';
 import { Auth, Chatwoot, ConfigService, HttpServer, WaBusiness } from '@config/env.config';
 import { Logger } from '@config/logger.config';
 import { BadRequestException, InternalServerErrorException, UnauthorizedException } from '@exceptions';
+import { withoutInstanceSecrets } from '@utils/public-instance';
 import { delay } from 'baileys';
 import { isArray, isURL } from 'class-validator';
 import EventEmitter2 from 'eventemitter2';
@@ -398,7 +399,10 @@ export class InstanceController {
   }
 
   public async fetchInstances({ instanceName, instanceId, number }: InstanceDto, key: string) {
-    return this.withLiveConnectionStatus(await this.findInstances({ instanceName, instanceId, number }, key));
+    const instances = await this.findInstances({ instanceName, instanceId, number }, key);
+    const expose = this.configService.get<Auth>('AUTHENTICATION').EXPOSE_IN_FETCH_INSTANCES;
+
+    return this.withLiveConnectionStatus(expose ? instances : instances.map(withoutInstanceSecrets));
   }
 
   /**

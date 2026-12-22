@@ -26,3 +26,4 @@ import './sticker-animation.test';
 import './group-metadata-update.test';
 import './parse-env.test';
 import './wa-web-version-resolver.test';
+import './public-instance.test';
