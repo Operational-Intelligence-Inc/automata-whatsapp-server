@@ -469,7 +469,13 @@ export class InstanceController {
       if (this.configService.get<Chatwoot>('CHATWOOT').ENABLED) waInstances?.clearCacheChatwoot();
 
       if (instance.state === 'connecting' || instance.state === 'open') {
-        await this.logout({ instanceName });
+        // A failed logout must not keep the instance alive: remove.instance below still deletes its session and data
+        // (upstream #2520).
+        try {
+          await this.logout({ instanceName });
+        } catch (error) {
+          this.logger.warn(`delete: logout failed (${error?.message ?? error}), deleting the instance anyway`);
+        }
       }
 
       try {

@@ -105,11 +105,14 @@ export function bestNamesByJid(contacts: ContactNames[]): Map<string, PickedCont
 }
 
 /**
- * Whether a `contacts.update` entry carries only a username. Since Baileys 7.2.4 the socket emits one for every user
- * whose username it learns: from message keys, group metadata (every participant of every group on
- * groupFetchAllParticipating) and the blocklist. "Contact" stores no username, so such an entry has nothing to save,
- * and handling it would fetch a profile picture and insert a nameless row for each of those users.
+ * Whether a `contacts.update` entry carries nothing "Contact" stores: no field set but `id` and `username`. Baileys
+ * emits two such entries:
+ *   - since 7.2.4, `{ id, username }` for every user whose username it learns: from message keys, group metadata (every
+ *     participant of every group on groupFetchAllParticipating) and the blocklist. "Contact" stores no username;
+ *   - since 7.3.0, `{ id, name: undefined, notify: undefined }` when the contact is deleted on another device. The row
+ *     keeps its name: it can't be told whether that came from the address book or was a push name (see above).
+ * Handling either would fetch a profile picture and insert a nameless row for each of those users.
  */
-export function isUsernameOnlyUpdate(contact: object): boolean {
-  return Object.keys(contact).every((key) => key === 'id' || key === 'username');
+export function isEmptyContactUpdate(contact: object): boolean {
+  return Object.entries(contact).every(([key, value]) => key === 'id' || key === 'username' || value === undefined);
 }

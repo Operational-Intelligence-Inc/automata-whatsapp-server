@@ -8,7 +8,7 @@ import {
   CONTACT_NAME_MAX,
   fallbackContactName,
   isPlaceholderContactName,
-  isUsernameOnlyUpdate,
+  isEmptyContactUpdate,
   pickContactName,
   shouldReplaceContactName,
 } from '../src/api/integrations/channel/whatsapp/contact-names';
@@ -124,16 +124,20 @@ describe('bestNamesByJid', () => {
   });
 });
 
-describe('isUsernameOnlyUpdate', () => {
+describe('isEmptyContactUpdate', () => {
   it('is true for the updates Baileys emits when it learns a username', () => {
-    assert.equal(isUsernameOnlyUpdate({ id: LID, username: 'ana.silva' }), true);
+    assert.equal(isEmptyContactUpdate({ id: LID, username: 'ana.silva' }), true);
     // a removed username is an explicit undefined
-    assert.equal(isUsernameOnlyUpdate({ id: LID, username: undefined }), true);
+    assert.equal(isEmptyContactUpdate({ id: LID, username: undefined }), true);
+  });
+
+  it('is true for the update Baileys emits when the contact is deleted on another device', () => {
+    assert.equal(isEmptyContactUpdate({ id: LID, name: undefined, notify: undefined }), true);
   });
 
   it('is false for an update that carries anything else', () => {
-    assert.equal(isUsernameOnlyUpdate({ id: LID, notify: '~ Ana' }), false);
-    assert.equal(isUsernameOnlyUpdate({ id: LID, username: 'ana.silva', notify: '~ Ana' }), false);
-    assert.equal(isUsernameOnlyUpdate({ id: LID, imgUrl: 'changed' }), false);
+    assert.equal(isEmptyContactUpdate({ id: LID, notify: '~ Ana' }), false);
+    assert.equal(isEmptyContactUpdate({ id: LID, username: 'ana.silva', notify: '~ Ana' }), false);
+    assert.equal(isEmptyContactUpdate({ id: LID, imgUrl: 'changed' }), false);
   });
 });

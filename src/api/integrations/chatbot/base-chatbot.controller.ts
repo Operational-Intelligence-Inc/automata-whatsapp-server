@@ -9,6 +9,7 @@ import { TriggerOperator, TriggerType } from '@prisma/client';
 import { getConversationMessage } from '@utils/getConversationMessage';
 
 import { BaseChatbotDto } from './base-chatbot.dto';
+import { chatBotSessions } from './chat-bot-sessions';
 import { ChatbotController, ChatbotControllerInterface, EmitData } from './chatbot.controller';
 
 // Common settings interface for all chatbot integrations
@@ -460,10 +461,7 @@ export abstract class BaseChatbotController<BotType = any, BotData extends BaseC
 
       if (status === 'delete') {
         await this.sessionRepository.deleteMany({
-          where: {
-            remoteJid: remoteJid,
-            botId: { not: null },
-          },
+          where: chatBotSessions(instanceId, remoteJid),
         });
 
         return { bot: { remoteJid: remoteJid, status: status } };
@@ -472,31 +470,21 @@ export abstract class BaseChatbotController<BotType = any, BotData extends BaseC
       if (status === 'closed') {
         if (defaultSettingCheck?.keepOpen) {
           await this.sessionRepository.updateMany({
-            where: {
-              remoteJid: remoteJid,
-              botId: { not: null },
-            },
+            where: chatBotSessions(instanceId, remoteJid),
             data: {
               status: 'closed',
             },
           });
         } else {
           await this.sessionRepository.deleteMany({
-            where: {
-              remoteJid: remoteJid,
-              botId: { not: null },
-            },
+            where: chatBotSessions(instanceId, remoteJid),
           });
         }
 
         return { bot: { ...instance, bot: { remoteJid: remoteJid, status: status } } };
       } else {
         const session = await this.sessionRepository.updateMany({
-          where: {
-            instanceId: instanceId,
-            remoteJid: remoteJid,
-            botId: { not: null },
-          },
+          where: chatBotSessions(instanceId, remoteJid),
           data: {
             status: status,
           },
