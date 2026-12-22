@@ -1,3 +1,29 @@
+# 3.6.11 (2026-12-22)
+
+Security hardening ported from upstream 2.4.0, adapted to this fork, plus one SSRF fix of our own.
+
+### Security
+
+* **Message bodies and chat identifiers stay out of the logs** (upstream #2823). Logs carried whole messages (every received and sent message, every status update batch, a message that failed to decrypt), chat and group JIDs, phone numbers, and the text of debounced chatbot messages. With `LOG_LEVEL` unset every level is on, so all of it reached the log sink. These lines now log the event with counts or flags only.
+* **An instance proxy can no longer point at a private address** (upstream #2915). The proxy test (`POST /proxy/set/{instance}`, and `POST /instance/create` with proxy fields) connected to any host and port, and its answer told the caller whether something listened there: a way to scan the server's private network. The host must now resolve only to public addresses, and the test connects to the address that was checked. Set `PROXY_ALLOW_PRIVATE_HOST=true` if your proxies run on a private network you trust. The shared address check now also judges NAT64 addresses (`64:ff9b::/96`) by the IPv4 address they carry; this applies to media URLs too.
+* **The Cloud API channel fetches media URLs through the SSRF guard.** It downloaded a tenant-supplied media URL with no address check and sent the response as the message's media, so a tenant could read an internal HTTP endpoint by sending it to themselves. It now uses the same guard as the Baileys channel. A refused URL is a 400.
+* **`fetchInstances` leaves secrets out when `AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES` is off** (upstream #2736, #2916). It returned the instance token, the Chatwoot token, the proxy password and the Wavoip token whatever the flag said. With the flag off (anything but `true`) these four fields are now left out.
+* **EvolutionBot is off unless `EVOLUTIONBOT_ENABLED=true`** (upstream #2611). It was the one chatbot integration without an enable flag. Its routes were always mounted, and a bot's `apiUrl` is called from the server with each message. With it off, inbound messages also skip the EvolutionBot lookups they ran on every message.
+
+### Fixed
+
+* **Idle connections stay open for 95 seconds** (upstream #2813). Node closes an idle keep-alive connection after 5 seconds, so a proxy or pooled client that reused one just then failed with `ECONNRESET` or a 502. Set `SERVER_KEEPALIVE_TIMEOUT` (ms) to change it.
+
+### Changed
+
+* **CI lints, tests and builds on Node 24** (upstream #2856), the version the image runs. It used Node 20.
+
+### Upgrade notes
+
+* **EvolutionBot:** set `EVOLUTIONBOT_ENABLED=true` to keep using it. Without it, `/evolutionBot/*` returns 404 and stored EvolutionBot bots stop answering.
+* **`fetchInstances`:** if `AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES` is not `true`, responses no longer include `token`, `Chatwoot.token`, `Proxy.password` or `Setting.wavoipToken`. Set it to `true` if a client reads them. The bundled manager reads the instance token from this response and was not rebuilt.
+* **Instance proxies:** a proxy whose host resolves to a private, loopback or link-local address is refused with a 400, unless `PROXY_ALLOW_PRIVATE_HOST=true`.
+
 # 3.6.10 (2026-12-22)
 
 More fixes ported from upstream 2.4.0, adapted to this fork, and one fix of our own. The rest of that release is still not merged (license activation, Express 5, Prisma 7, Baileys 7.2.0).
