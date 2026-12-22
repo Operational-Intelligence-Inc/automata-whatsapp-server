@@ -8,6 +8,7 @@ import {
   fullKeyQuery,
   hasChat,
   idOnlyQuery,
+  lastChatMessageQuery,
 } from '../src/api/integrations/channel/whatsapp/message-lookup';
 
 /** Collapses whitespace so assertions don't depend on the template's indentation. */
@@ -111,5 +112,18 @@ describe('idOnlyQuery', () => {
     for (const key of [{ id: 'ABC', fromMe: false }, { id: 'ABC' }]) {
       assert.doesNotMatch(text(idOnlyQuery('inst-1', key)), /fromMe/);
     }
+  });
+});
+
+describe('lastChatMessageQuery', () => {
+  it("filters on key->>'remoteJid' with bound values, so the (instanceId, remoteJid) indexes serve it", () => {
+    const query = lastChatMessageQuery('inst-1', '5511999999999@s.whatsapp.net');
+
+    assert.match(text(query), /WHERE "instanceId" = \$1 AND "key"->>'remoteJid' = \$2 /);
+    assert.deepEqual(query.values, ['inst-1', '5511999999999@s.whatsapp.net']);
+  });
+
+  it('returns only the newest message, the same one every time', () => {
+    assert.match(text(lastChatMessageQuery('inst-1', 'x@lid')), /ORDER BY "messageTimestamp" DESC, "id" DESC LIMIT 1$/);
   });
 });

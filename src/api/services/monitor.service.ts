@@ -418,28 +418,36 @@ export class WAMonitoringService {
 
   private removeInstance() {
     this.eventEmitter.on('remove.instance', async (instanceName: string) => {
-      try {
-        // A removed instance must not keep a scheduled reconnect, its watchdog (see #69) or held updates alive.
-        this.waInstances[instanceName]?.stopBackgroundWork?.();
+      // Each step runs even when the one before it fails (upstream #2508): a Redis outage in clearEventQueue used to
+      // skip the cleanup and leave the instance loaded in memory, with its rows and session still stored.
+      const step = async (name: string, run: () => unknown) => {
+        try {
+          await run();
+        } catch (error) {
+          this.logger.warn(`remove "${instanceName}": ${name} failed: ${error?.message ?? error}`);
+        }
+      };
 
-        // Nor leave persisted events behind (see #50); logout already clears them when the instance was connected.
-        await this.waInstances[instanceName]?.clearEventQueue?.();
+      // A removed instance must not keep a scheduled reconnect, its watchdog (see #69) or held updates alive.
+      await step('stopBackgroundWork', () => this.waInstances[instanceName]?.stopBackgroundWork?.());
 
-        await this.waInstances[instanceName]?.sendDataWebhook(Events.REMOVE_INSTANCE, null);
+      // Nor leave persisted events behind (see #50); logout already clears them when the instance was connected.
+      await step('clearEventQueue', () => this.waInstances[instanceName]?.clearEventQueue?.());
 
-        this.clearDelInstanceTime(instanceName);
+      await step('REMOVE_INSTANCE webhook', () =>
+        this.waInstances[instanceName]?.sendDataWebhook(Events.REMOVE_INSTANCE, null),
+      );
 
-        this.cleaningUp(instanceName);
-        this.cleaningStoreData(instanceName);
-      } finally {
-        this.logger.warn(`Instance "${instanceName}" - REMOVED`);
-      }
+      this.clearDelInstanceTime(instanceName);
 
-      try {
-        delete this.waInstances[instanceName];
-      } catch (error) {
-        this.logger.error(error);
-      }
+      // Out of memory before the stored data goes, which can take a while for an instance with many messages.
+      delete this.waInstances[instanceName];
+
+      // In order: cleaningStoreData ends by deleting the Instance row that cleaningUp updates.
+      await step('cleaningUp', () => this.cleaningUp(instanceName));
+      await step('cleaningStoreData', () => this.cleaningStoreData(instanceName));
+
+      this.logger.warn(`Instance "${instanceName}" - REMOVED`);
     });
     this.eventEmitter.on('logout.instance', async (instanceName: string) => {
       try {
