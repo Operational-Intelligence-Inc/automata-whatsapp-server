@@ -1,15 +1,12 @@
-name: ✨ Feature Request
+name: Feature request
 description: Suggest a new feature or enhancement
-title: "[FEATURE] "
-labels: ["enhancement", "needs-triage"]
-assignees: []
+labels: ["enhancement"]
 
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for suggesting a new feature! 
-        Please check our [Feature Requests on Canny](https://evolutionapi.canny.io/feature-requests) first.
+        Search the [existing issues](https://github.com/Operational-Intelligence-Inc/automata-whatsapp-server/issues) before opening a new one.
 
   - type: textarea
     id: problem
