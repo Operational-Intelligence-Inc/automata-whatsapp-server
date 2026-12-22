@@ -1,224 +1,285 @@
 <p align="center">
-  <a href="https://evolutionfoundation.com.br">
-    <img src="./public/hover-evolution.png" alt="Evolution Foundation" />
+  <a href="https://getautomata.app">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+      <img src="docs/images/logo-light.svg" alt="Automata" width="300">
+    </picture>
   </a>
 </p>
 
-<h1 align="center">Evolution API</h1>
-
 <p align="center">
-  Open-source REST API for WhatsApp and multi-channel messaging — part of the Evolution Foundation ecosystem.
+  <a href="https://getautomata.app">Website</a> ·
+  <a href="https://www.getautomata.app/docs/connections/whatsapp">Documentation</a> ·
+  <a href="https://github.com/Operational-Intelligence-Inc/automata-whatsapp-server/releases">Releases</a> ·
+  <a href="https://github.com/ju-li/automata-mcp">Automata source</a> ·
+  <a href="https://www.getautomata.app/contact">Contact</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/evolution-foundation/evolution-api/releases/latest"><img src="https://img.shields.io/github/v/release/evolution-foundation/evolution-api?include_prereleases&label=version&color=00ffa7" alt="Latest version" /></a>
-  <a href="https://opensource.org/licenses/Apache-2.0"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache 2.0" /></a>
-  <a href="https://docs.evolutionfoundation.com.br"><img src="https://img.shields.io/badge/Docs-evolutionfoundation.com.br-00ffa7" alt="Documentation" /></a>
-  <a href="https://evolutionfoundation.com.br/community"><img src="https://img.shields.io/badge/Community-Join%20us-white" alt="Community" /></a>
-  <a href="https://hub.docker.com/r/evoapicloud/evolution-api"><img src="https://img.shields.io/badge/Docker-evoapicloud-blue" alt="Docker image" /></a>
+  <a href="https://railway.com/deploy/automata-or-whatsapp-telegram-sql-mcp?referralCode=HxrUPo&utm_medium=integration&utm_source=template&utm_campaign=generic"><img src="https://railway.com/button.svg" alt="Deploy on Railway"></a>
 </p>
 
-<p align="center">
-  <a href="https://evolutionfoundation.com.br">Website</a> &middot;
-  <a href="https://docs.evolutionfoundation.com.br">Documentation</a> &middot;
-  <a href="https://evolutionfoundation.com.br/community">Community</a> &middot;
-  <a href="mailto:suporte@evofoundation.com.br">Support</a>
-</p>
+# Automata WhatsApp Server — Self-Hosted WhatsApp REST API Based on Evolution API
 
----
+Automata WhatsApp Server is a self-hosted REST API for WhatsApp. It links a
+WhatsApp number as a device by QR code, stores chats and messages in
+PostgreSQL, and lets your code read, send and receive them over HTTP and
+webhooks. [Automata](https://getautomata.app), an
+[open-source](https://github.com/ju-li/automata-mcp) MCP server, uses it to
+connect WhatsApp accounts to Claude, ChatGPT and other AI clients, and it runs
+on its own just as well.
 
-## About
+It is based on [Evolution API](https://github.com/evolution-foundation/evolution-api)
+2.3.7 and keeps its REST API, so existing Evolution API clients work with it,
+apart from the breaking changes listed in [CHANGELOG.md](./CHANGELOG.md), most
+of them in 3.0.0. It needs no license activation, and it adds fixes for
+sessions that run for months.
 
-**Evolution API** is a powerful, production-ready REST API for WhatsApp and multi-channel messaging. Originally focused on WhatsApp, it has grown into a comprehensive platform supporting multiple messaging providers and integrations.
+This project is not affiliated with or endorsed by Evolution Foundation.
 
-Today, Evolution API supports both the Baileys-based WhatsApp Web API and the official WhatsApp Cloud API, plus integrations with Typebot, Chatwoot, Dify, OpenAI, RabbitMQ, Apache Kafka, Amazon SQS, Socket.io, Amazon S3 / MinIO, and more.
+### Why Automata WhatsApp Server
 
-Evolution API began as a WhatsApp controller API based on [CodeChat](https://github.com/code-chat-br/whatsapp-api), which in turn implemented the [Baileys](https://github.com/WhiskeySockets/Baileys) library. We continue to acknowledge CodeChat for laying the groundwork.
+- **No license activation.** It starts and serves requests without
+  registering with an outside server. Evolution API 2.4.0 and later answer
+  `503 LICENSE_REQUIRED` until the instance is activated.
+- **Survives restarts.** Incoming events are queued in Redis, so a restart
+  replays what was not processed yet, and a health check says when a session
+  reads connected but has stopped receiving.
+- **Full history.** A history sync asks the phone for up to ten years of
+  messages, and a unique index stops duplicate message rows.
+- **Security fixes.** A global API key is required, and lookups, media and bot
+  sessions are scoped to the caller's instance.
 
-## Part of the Evolution Foundation ecosystem
+[Full list of changes](#how-it-differs-from-evolution-api) ·
+[CHANGELOG.md](./CHANGELOG.md) ·
+[Evolution API reference](https://doc.evolution-api.com/)
 
-Evolution API is one of the messaging engines maintained by Evolution Foundation. It is used as a WhatsApp provider by the [Evo CRM Community](https://github.com/evolution-foundation/evo-crm-community) and other projects in the ecosystem.
+## Quick start
 
----
+Use it through Automata, deploy it on Railway, or run the image with Docker.
 
-## Connection Types
+- **Through Automata:** [sign up at mcp.getautomata.app](https://mcp.getautomata.app/signup)
+  and add a WhatsApp connection. WhatsApp connections run on this server;
+  there is nothing to deploy.
+- **Railway (one click):**
+  <a href="https://railway.com/deploy/automata-or-whatsapp-telegram-sql-mcp?referralCode=HxrUPo&utm_medium=integration&utm_source=template&utm_campaign=generic"><img src="https://railway.com/button.svg" alt="Deploy on Railway" align="center"></a>
+  The template deploys Automata with this server, Postgres and Redis.
+- **Docker:** with PostgreSQL and Redis already running, and a `.env` set up
+  as in [Configuration](#configuration):
 
-Evolution API supports multiple connection types to WhatsApp:
+  ```bash
+  docker run -d --name whatsapp-server --restart unless-stopped \
+    --env-file .env \
+    -p 8080:8080 \
+    -v whatsapp_instances:/evolution/instances \
+    ghcr.io/operational-intelligence-inc/automata-whatsapp-server:3.6.10
+  ```
 
-### WhatsApp API — Baileys
-A free API based on WhatsApp Web, leveraging the [Baileys library](https://github.com/WhiskeySockets/Baileys). Suitable for multi-service chats, service bots, and WhatsApp-integrated systems. Note: this method relies on the web version of WhatsApp and may have limitations compared to official APIs.
-
-### WhatsApp Cloud API
-The official API provided by Meta. Designed for businesses with higher messaging volumes and stronger integration support, including end-to-end encryption, advanced analytics, and customer service tools. Requires compliance with Meta's policies and may incur per-message costs.
-
----
-
-## Integrations
-
-Evolution API integrates natively with many platforms:
-
-- **[Typebot](https://typebot.io/)** — conversational bots with trigger management
-- **[Chatwoot](https://www.chatwoot.com/)** — customer service platform
-- **[RabbitMQ](https://www.rabbitmq.com/)** — event streaming via AMQP
-- **[Apache Kafka](https://kafka.apache.org/)** — real-time event streaming and processing
-- **[Amazon SQS](https://aws.amazon.com/sqs/)** — cloud-based message queuing
-- **[Socket.io](https://socket.io/)** — real-time WebSocket events
-- **[Dify](https://dify.ai/)** — AI agent workflows
-- **[OpenAI](https://openai.com/)** — AI capabilities including audio-to-text conversion
-- **Amazon S3 / [MinIO](https://min.io/)** — media file storage
-
----
-
-## Quick Start
-
-### Prerequisites
-
-- **Node.js** 20+
-- **PostgreSQL** or **MySQL**
-- **Redis** (recommended for caching)
-
-### Installation
+Then create an instance, and scan the QR code in the response from WhatsApp →
+Settings → Linked devices:
 
 ```bash
-git clone git@github.com:evolution-foundation/evolution-api.git
-cd evolution-api
-
-# Install dependencies
-npm install
-
-# Configure environment
-cp .env.example .env
-# Edit .env with your database, Redis, and API key
+curl -X POST http://localhost:8080/instance/create \
+  -H "apikey: $AUTHENTICATION_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"instanceName": "my-number", "integration": "WHATSAPP-BAILEYS", "qrcode": true}'
 ```
 
-### Database setup
+## How it differs from Evolution API
 
-```bash
-# Set the database provider
-export DATABASE_PROVIDER=postgresql  # or mysql
+- **No license activation.** It starts and serves requests without registering
+  with an outside server. Evolution API 2.4.0 and later answer
+  `503 LICENSE_REQUIRED` until the instance is activated, then send periodic
+  heartbeats; that code is not part of this fork. The route telemetry
+  inherited from Evolution API 2.3, which reported every request to
+  Evolution's server, is removed too.
+- **No bundled manager UI.** Evolution Manager, served at `/manager`, is
+  removed. Manage instances through the REST API, or from Automata.
+- **A global API key is required.** The server refuses to start when
+  `AUTHENTICATION_API_KEY` is empty or one of the example keys published in
+  Evolution's docs.
+- **Baileys 7.3.0**, with two patches: a full history sync asks the phone for
+  up to ten years instead of one, and a linked session no longer marks the
+  account online, which muted notifications on the phone.
+- **Restarts and reconnects:**
+  - Baileys events are queued per instance in Redis before they are
+    processed, so a restart replays what was not processed yet. This needs
+    `CACHE_REDIS_ENABLED=true` and a persistent Redis.
+  - An unscanned QR code stops after `QRCODE_LIMIT` codes, and repeated `440`
+    conflicts stop after `RECONNECT_CONFLICT_LIMIT` without logging the
+    session out.
+  - `GET /instance/connectionState/{instance}` also reports the socket's
+    health: recent reconnects, the last frame and last inbound message, and a
+    verdict (`ok`, `reconnecting`, `looping`, `stalled` or `closed`).
+- **Messages:**
+  - A unique index on `"Message"` stops duplicate rows. Its migration removes
+    existing duplicates first: see [Moving from Evolution API](#moving-from-evolution-api).
+  - The status of a sent message follows its receipts, including receipts
+    that arrive before the sent message is stored.
+- **Security fixes**, among them: S3 media and chat, message and contact
+  lookups scoped to the caller's instance, SSRF through media URLs blocked,
+  Chatwoot webhooks authenticated, chatbot routes mounted only when enabled,
+  and bot session changes limited to the caller's instance.
+- **Fixes ported from upstream** 2.3.8 and 2.4.0, adapted to this fork.
 
-# Generate Prisma client
-npm run db:generate
+[CHANGELOG.md](./CHANGELOG.md) has every change, release by release.
 
-# Deploy migrations
-npm run db:deploy
-```
+## Configuration
 
-### Running
+Images are published to `ghcr.io/operational-intelligence-inc/automata-whatsapp-server`,
+for `linux/amd64`:
 
-```bash
-# Development with hot reload
-npm run dev:server
+| Tag | Points to |
+|---|---|
+| `latest` | The latest promoted release |
+| `<major>.<minor>`, e.g. `3.6` | The latest promoted release in that line |
+| `<version>`, e.g. `3.6.10` | That release, promoted or not |
 
-# Production build and run
-npm run build
-npm run start:prod
-```
+Pin a version, or better its digest, which each
+[release](https://github.com/Operational-Intelligence-Inc/automata-whatsapp-server/releases)
+lists. Releases up to 3.6.10 were also published as
+`ghcr.io/operational-intelligence-inc/evolution-api-reforged`, which gets no
+new releases.
+
+It needs PostgreSQL and Redis. Copy [`.env.example`](./.env.example) to `.env`
+and set at least:
+
+| Variable | Value |
+|---|---|
+| `AUTHENTICATION_API_KEY` | A long random key, e.g. from `openssl rand -hex 32`. Clients send it as the `apikey` header |
+| `SERVER_URL` | The URL clients reach this server at |
+| `DATABASE_PROVIDER` | `postgresql` |
+| `DATABASE_CONNECTION_URI` | The PostgreSQL connection string |
+| `CACHE_REDIS_ENABLED` | `true` |
+| `CACHE_REDIS_URI` | The Redis connection string |
+
+Database migrations run when the container starts. `.env.example` documents
+every other variable.
+
+## FAQ
+
+**Is this a drop-in replacement for Evolution API?**
+For Evolution API 2.3.x, mostly. The REST API is the same apart from the
+breaking changes in 3.0.0, among them: the global API key is required,
+Chatwoot webhook URLs carry a token, and chatbot routes are mounted only when
+enabled. Read [Moving from Evolution API](#moving-from-evolution-api) before
+you point it at an existing database.
+
+**Does it need a license key, or send data to Evolution's servers?**
+No. It needs no license key or activation, and the route telemetry
+inherited from Evolution API 2.3 is removed, so it sends nothing to
+Evolution's servers.
+
+**Do I need Automata to use it?**
+No. It is a standalone REST API server. Automata
+([source](https://github.com/ju-li/automata-mcp)) is one client of it, and the
+Railway template deploys the two together.
+
+**Does it use the official WhatsApp Business API?**
+By default, no. It links your number as a device through
+[Baileys](https://github.com/WhiskeySockets/Baileys), the way WhatsApp Web
+does. Linking a real number carries a risk of restriction or bans, so use a
+spare number for testing. Evolution's `WHATSAPP-BUSINESS` integration for the
+official Cloud API is still included.
+
+**Which versions are supported?**
+The latest release. See [SECURITY.md](./SECURITY.md).
+
+## Self-hosting
+
+### Railway
+
+1. Deploy the [template](https://railway.com/deploy/automata-or-whatsapp-telegram-sql-mcp?referralCode=HxrUPo&utm_medium=integration&utm_source=template&utm_campaign=generic).
+   It runs this server as the **WhatsApp Bridge** service, with Redis,
+   Postgres, the Automata app and its Telegram bridge. Every secret is
+   generated at deploy.
+2. Open the Automata MCP service's domain and sign up. The first account is
+   the admin. Add a WhatsApp connection and scan the QR code.
+3. Optional: to call the REST API yourself, give the WhatsApp Bridge service a
+   public domain (Settings → Networking) if it has none, and send its
+   `AUTHENTICATION_API_KEY` as the `apikey` header.
+
+Every service and variable: [Railway deployment](https://www.getautomata.app/docs/self-hosting/railway).
 
 ### Docker
 
+The `docker run` command in [Quick start](#quick-start) runs the server.
+PostgreSQL and Redis run separately; set their connection strings in `.env`
+as in [Configuration](#configuration).
+
+> [!WARNING]
+> Linking binds a real WhatsApp number, and numbers that link and unlink
+> repeatedly can be banned. Use a spare SIM. Never delete the
+> `/evolution/instances` volume: it holds every linked session, and each
+> number would have to scan again.
+
+### Moving from Evolution API
+
+The first start of this fork removes duplicate rows from `"Message"` and adds
+a unique index, which blocks writes to that table until it finishes. With more
+than a few hundred thousand messages, build the index first while the old
+server is still running: see
+[Moving from stock Evolution 2.3.7](https://getautomata.app/docs/connections/whatsapp#moving-from-stock-evolution-237).
+Check the breaking changes in 3.0.0 too: the API key, Chatwoot webhook URLs
+and chatbot routes behave differently.
+
+## Development
+
+Node.js 20 or later (the image uses Node.js 24), PostgreSQL and Redis.
+
 ```bash
-docker pull evoapicloud/evolution-api:latest
-docker run -p 8080:8080 --env-file .env evoapicloud/evolution-api:latest
+git clone https://github.com/Operational-Intelligence-Inc/automata-whatsapp-server.git
+cd automata-whatsapp-server
+npm ci
+cp .env.example .env        # then edit it
+npm run db:generate
+npm run db:deploy
+npm run dev:server
 ```
 
----
+### Releases
 
-## Architecture
-
-Evolution API is built with a multi-provider, event-driven architecture:
-
-```
-Client / CRM
-     ↓
-Evolution API
-  ├── Channel Integrations (Baileys / Cloud API)
-  ├── Chatbot Integrations (Typebot, Chatwoot, OpenAI, Dify, Flowise, N8N)
-  ├── Event Integrations (WebSocket, RabbitMQ, SQS, NATS, Pusher)
-  └── Storage Integrations (S3, MinIO)
-```
-
-Built with **Node.js 20+**, **TypeScript 5+**, and **Express.js**, it provides extensive integrations with chatbots, CRM systems, and messaging platforms.
-
-### Multi-database support
-PostgreSQL and MySQL via Prisma ORM with provider-specific schemas and migrations.
-
-### Authentication
-- API key-based authentication via `apikey` header
-- Instance-specific tokens for WhatsApp connection authentication
-- Webhook signature validation for external integrations
-
-### Message queue support
-RabbitMQ, Amazon SQS, NATS, Pusher and WebSocket for events. Configurable per instance.
-
-### Media handling
-Local storage or S3/MinIO. Automatic media download from WhatsApp. Optional audio transcription via OpenAI.
-
----
+A merge into `prod` publishes the version in `package.json` as a pre-release:
+a `v<version>` tag, a GitHub release and the `<version>` image. It fails if
+that version is already released. Actions → **Promote release** then moves
+`<major>.<minor>` and `latest` to it.
 
 ## Documentation
 
-| Resource | Link |
-|---|---|
-| Website | [evolutionfoundation.com.br](https://evolutionfoundation.com.br) |
-| Documentation | [docs.evolutionfoundation.com.br](https://docs.evolutionfoundation.com.br) |
-| Community | [evolutionfoundation.com.br/community](https://evolutionfoundation.com.br/community) |
-| Docker Hub | [evoapicloud/evolution-api](https://hub.docker.com/r/evoapicloud/evolution-api) |
-| Changelog | [CHANGELOG.md](./CHANGELOG.md) |
-| Contributing | [CONTRIBUTING.md](./CONTRIBUTING.md) |
-| Security | [SECURITY.md](./SECURITY.md) |
-
----
-
-## Hosting
-
-Deploy Evolution API with optimized infrastructure through our HostGator partnership:
-
-[**Evolution API VPS — HostGator**](https://evolution-api.com/vps-evolution-api)
-
----
-
-## Telemetry
-
-Evolution API collects anonymous telemetry data (routes used, most accessed routes, API version) to help improve the service. **No sensitive or personal data is collected.** This information helps us identify improvements and provide a better experience for users.
-
----
+- WhatsApp in Automata, including the move from stock Evolution 2.3.7:
+  <https://www.getautomata.app/docs/connections/whatsapp>
+- Deploying Automata with this server on Railway:
+  <https://www.getautomata.app/docs/self-hosting/railway>
+- REST API reference (Evolution API v2, which this server keeps):
+  <https://doc.evolution-api.com/>
+- Every change, release by release: [CHANGELOG.md](./CHANGELOG.md)
 
 ## Contributing
 
-Contributions are welcome! Please read [CONTRIBUTING.md](./CONTRIBUTING.md) for guidelines on how to submit issues, propose features, and open pull requests.
-
-Join our [community](https://evolutionfoundation.com.br/community) to discuss ideas and collaborate.
-
----
+Issues and pull requests are welcome at
+<https://github.com/Operational-Intelligence-Inc/automata-whatsapp-server>.
+Before opening a pull request, run `npm run lint:check`, `npm run test:run`
+and `npm run build`; these are the repository's automated checks.
 
 ## Security
 
-For security issues, **do not open a public issue**. Email **suporte@evofoundation.com.br** or use GitHub's private vulnerability reporting. See [SECURITY.md](./SECURITY.md) for details.
-
----
-
-## Acknowledgments
-
-- [CodeChat](https://github.com/code-chat-br/whatsapp-api) — original WhatsApp API foundation
-- [Baileys](https://github.com/WhiskeySockets/Baileys) — WhatsApp Web library
-
----
+Do not open a public issue for a vulnerability. See [SECURITY.md](./SECURITY.md).
 
 ## License
 
-Evolution API is licensed under the Apache License 2.0, with additional brand-protection conditions (LOGO/copyright preservation and Usage Notification requirement). See [LICENSE](./LICENSE) for full details.
+The terms are in [LICENSE](./LICENSE): the Apache License 2.0 with Evolution
+Foundation's additional conditions, carried over unchanged from Evolution API.
+Read them before you build a product on this server.
 
-For licensing inquiries, contact **suporte@evofoundation.com.br**.
+"Evolution Foundation", "Evolution" and "Evolution API" are trademarks of
+Evolution Foundation, used here only to say where this code comes from. See
+[TRADEMARKS.md](./TRADEMARKS.md) and [NOTICE](./NOTICE).
 
-## Trademarks
+## Acknowledgments
 
-"Evolution Foundation", "Evolution" and "Evolution API" are trademarks of Evolution Foundation. See [TRADEMARKS.md](./TRADEMARKS.md) for the brand assets policy.
-
-Third-party attributions are documented in [NOTICE](./NOTICE).
-
----
-
-<p align="center">
-  Made by <a href="https://evolutionfoundation.com.br">Evolution Foundation</a> · © 2026
-</p>
+- [Evolution API](https://github.com/evolution-foundation/evolution-api), by
+  Evolution Foundation, which this server is based on
+- [CodeChat](https://github.com/code-chat-br/whatsapp-api), which Evolution
+  API started from
+- [Baileys](https://github.com/WhiskeySockets/Baileys), the WhatsApp Web
+  library

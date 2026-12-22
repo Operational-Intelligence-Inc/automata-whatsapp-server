@@ -14,9 +14,7 @@ COPY ./patches ./patches
 RUN npm ci --silent
 
 COPY ./src ./src
-COPY ./public ./public
 COPY ./prisma ./prisma
-COPY ./manager ./manager
 # Build-time defaults only (generate_database.sh reads DATABASE_PROVIDER from it). The example global API key is
 # stripped: it is public, so the image must never fall back to it. Operators must set AUTHENTICATION_API_KEY.
 COPY ./.env.example ./.env
@@ -47,8 +45,6 @@ COPY --from=builder /evolution/package-lock.json ./package-lock.json
 COPY --from=builder /evolution/node_modules ./node_modules
 COPY --from=builder /evolution/dist ./dist
 COPY --from=builder /evolution/prisma ./prisma
-COPY --from=builder /evolution/manager ./manager
-COPY --from=builder /evolution/public ./public
 COPY --from=builder /evolution/.env ./.env
 COPY --from=builder /evolution/Docker ./Docker
 COPY --from=builder /evolution/runWithProvider.js ./runWithProvider.js

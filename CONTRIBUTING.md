@@ -1,88 +1,51 @@
-# Contributing to Evolution API
+# Contributing to automata-whatsapp-server
 
-Thanks for your interest in contributing to Evolution API! This document
-outlines how to contribute effectively.
+Issues and pull requests are welcome in this repository:
+<https://github.com/Operational-Intelligence-Inc/automata-whatsapp-server>.
 
-## Code of Conduct
+## Reporting a vulnerability
 
-All contributors are expected to be respectful, inclusive, and professional.
-Harassment, discrimination, or abusive behavior will not be tolerated.
+Do not open a public issue. Follow [SECURITY.md](./SECURITY.md).
 
-## How to Contribute
+## Reporting a bug
 
-### Reporting Bugs
+Search the [existing issues](https://github.com/Operational-Intelligence-Inc/automata-whatsapp-server/issues)
+first. Then open one with:
 
-1. Check existing [issues](https://github.com/evolution-foundation/evolution-api/issues)
-   to avoid duplicates
-2. Open a new issue with:
-   - Clear, descriptive title
-   - Steps to reproduce
-   - Expected vs actual behavior
-   - Environment details (OS, version, dependencies)
-   - Logs or screenshots when relevant
+- the server version, or the image tag you run;
+- steps to reproduce;
+- what you expected and what happened;
+- logs, with API keys, tokens and phone numbers removed.
 
-### Suggesting Features
+This server is based on [Evolution API](https://github.com/evolution-foundation/evolution-api).
+If the bug is in code this fork shares with Evolution API, it may be worth
+reporting there too.
 
-1. Open an issue describing:
-   - The problem you're trying to solve
-   - Your proposed solution
-   - Alternatives you considered
-2. Wait for maintainer feedback before starting implementation
+## Suggesting a feature
 
-### Submitting Pull Requests
+Open an issue describing the problem first, and wait for a reply before
+starting on a large change.
 
-1. Fork the repository
-2. Create a feature branch from `develop`:
+## Submitting a pull request
+
+1. Branch from `main` (`feat/*`, `fix/*`, `docs/*`, `chore/*`).
+2. Add or update tests in `test/` for behaviour you change.
+3. Run the repository's automated checks:
+
    ```bash
-   git checkout -b feat/your-feature-name
+   npm run lint:check
+   npm run test:run
+   npm run build
    ```
-3. Make your changes following the project's coding standards
-4. Write or update tests for your changes
-5. Ensure all tests pass and the code lints clean
-6. Commit using [Conventional Commits](https://www.conventionalcommits.org/):
-   ```
-   feat: add new feature
-   fix: resolve bug in X
-   docs: update README
-   refactor: simplify Y
-   test: add coverage for Z
-   ```
-7. Push to your fork and open a PR against `develop`
-8. Fill out the PR template with context, testing notes, and screenshots if
-   applicable
 
-## Development Setup
+4. Write commit messages in [Conventional Commits](https://www.conventionalcommits.org/)
+   form (`fix: ...`, `feat: ...`); commitlint enforces it.
+5. Open the pull request against `main`.
 
-See [README.md](./README.md) for project-specific setup instructions.
+Setup and configuration are in [README.md](./README.md).
 
-## Code Standards
+## License
 
-- Follow the existing code style of the project
-- Run linters and formatters before committing
-- Add tests for new features and bug fixes
-- Document public APIs and non-obvious behavior
-- Keep commits atomic and focused
-
-## Branch Strategy
-
-- `main` — stable production-ready code
-- `develop` — integration branch for upcoming releases
-- `feat/*`, `fix/*`, `chore/*` — short-lived branches off `develop`
-
-## Trademark Notice
-
-By contributing, you agree that your contributions will be licensed under the
-Apache License 2.0 (see [LICENSE](./LICENSE)). Trademarks and brand assets are
-governed separately by [TRADEMARKS.md](./TRADEMARKS.md).
-
-## Questions?
-
-- **Community**: [evolutionfoundation.com.br/community](https://evolutionfoundation.com.br/community)
-- **Documentation**: [docs.evolutionfoundation.com.br](https://docs.evolutionfoundation.com.br)
-- **Email**: suporte@evofoundation.com.br
-
-Thanks for helping make Evolution API better!
-
----
-
-© 2026 Evolution Foundation
+By contributing, you agree that your contributions are licensed under the
+terms in [LICENSE](./LICENSE). Trademarks are covered by
+[TRADEMARKS.md](./TRADEMARKS.md).

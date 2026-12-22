@@ -15,7 +15,7 @@ function input(overrides: Partial<BrowserIdentityInput> = {}): BrowserIdentityIn
     storedIdentity: undefined,
     syncFullHistory: false,
     pairingCode: false,
-    configuredClient: 'Evolution API',
+    configuredClient: 'Automata',
     configuredName: 'Chrome',
     osRelease: '6.8.0',
     ...overrides,
@@ -25,7 +25,7 @@ function input(overrides: Partial<BrowserIdentityInput> = {}): BrowserIdentityIn
 describe('chooseBrowserIdentity', () => {
   it('keeps the configured browser identity when full history is off', () => {
     assert.deepEqual(chooseBrowserIdentity(input()), {
-      browser: ['Evolution API', 'Chrome', '6.8.0'],
+      browser: ['Automata', 'Chrome', '6.8.0'],
       desktop: false,
       baileysSyncFullHistory: false,
     });
@@ -53,7 +53,7 @@ describe('chooseBrowserIdentity', () => {
 
   it('keeps a session paired before the change on the configured identity, even with full history on', () => {
     assert.deepEqual(chooseBrowserIdentity(input({ paired: true, syncFullHistory: true })), {
-      browser: ['Evolution API', 'Chrome', '6.8.0'],
+      browser: ['Automata', 'Chrome', '6.8.0'],
       desktop: false,
       baileysSyncFullHistory: true,
     });
@@ -94,7 +94,7 @@ describe('patched Baileys client payload', () => {
   });
 
   it('advertises WEB_BROWSER for the default identity', async () => {
-    const { webSubPlatform, WebSubPlatform } = await loginPayload(['Evolution API', 'Chrome', '6.8.0'], true);
+    const { webSubPlatform, WebSubPlatform } = await loginPayload(['Automata', 'Chrome', '6.8.0'], true);
     assert.equal(webSubPlatform, WebSubPlatform.WEB_BROWSER);
   });
 });

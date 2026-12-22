@@ -2,53 +2,44 @@ version: "3.8"
 
 services:
   api:
-    container_name: evolution_api
-    image: ghcr.io/operational-intelligence-inc/evolution-api-reforged:latest
+    container_name: automata_whatsapp_api
+    image: ghcr.io/operational-intelligence-inc/automata-whatsapp-server:latest
     restart: always
     depends_on:
       - redis
-      - evolution-postgres
+      - postgres
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
-      - evolution_instances:/evolution/instances
+      - whatsapp_instances:/evolution/instances
     networks:
-      - evolution-net
+      - automata-whatsapp-net
       - dokploy-network
     env_file:
       - .env
     expose:
       - "8080"
 
-  frontend:
-    container_name: evolution_frontend
-    image: evoapicloud/evolution-manager:latest
-    restart: always
-    ports:
-      - "3000:80"
-    networks:
-      - evolution-net
-
   redis:
-    container_name: evolution_redis
+    container_name: automata_whatsapp_redis
     image: redis:latest
     restart: always
     command: >
       redis-server --port 6379 --appendonly yes
     volumes:
-      - evolution_redis:/data
+      - redis_data:/data
     networks:
-      evolution-net:
+      automata-whatsapp-net:
         aliases:
-          - evolution-redis
+          - automata-whatsapp-redis
       dokploy-network:
         aliases:
-          - evolution-redis
+          - automata-whatsapp-redis
     expose:
       - "6379"
 
-  evolution-postgres:
-    container_name: evolution_postgres
+  postgres:
+    container_name: automata_whatsapp_postgres
     image: postgres:15
     restart: always
     env_file:
@@ -66,19 +57,19 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
-      - evolution-net
+      - automata-whatsapp-net
       - dokploy-network
     expose:
       - "5432"
 
 volumes:
-  evolution_instances:
-  evolution_redis:
+  whatsapp_instances:
+  redis_data:
   postgres_data:
 
 networks:
-  evolution-net:
-    name: evolution-net
+  automata-whatsapp-net:
+    name: automata-whatsapp-net
     driver: bridge
   dokploy-network:
     external: true

@@ -1,11 +1,11 @@
 ---
-description: Storage integration patterns for Evolution API
+description: Storage integration patterns for automata-whatsapp-server
 globs:
   - "src/api/integrations/storage/**/*.ts"
 alwaysApply: false
 ---
 
-# Evolution API Storage Integration Rules
+# automata-whatsapp-server Storage Integration Rules
 
 ## Storage Service Pattern
 

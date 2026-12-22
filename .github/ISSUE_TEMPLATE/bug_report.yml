@@ -1,81 +1,63 @@
-name: 🐛 Bug Report
+name: Bug report
 description: Report a bug or unexpected behavior
-title: "[BUG] "
-labels: ["bug", "needs-triage"]
-assignees: []
+labels: ["bug"]
 
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to fill out this bug report! 
-        Please search existing issues before creating a new one.
+        Search the [existing issues](https://github.com/Operational-Intelligence-Inc/automata-whatsapp-server/issues) before opening a new one.
+
+        Do not report a vulnerability here: use **Report a vulnerability** on the repository's Security tab (see [SECURITY.md](https://github.com/Operational-Intelligence-Inc/automata-whatsapp-server/blob/main/SECURITY.md)).
 
   - type: textarea
     id: description
     attributes:
-      label: 📋 Bug Description
-      description: A clear and concise description of what the bug is.
-      placeholder: Describe the bug...
+      label: What happened
+      description: What went wrong, and what you expected to happen instead.
     validations:
       required: true
 
   - type: textarea
     id: reproduction
     attributes:
-      label: 🔄 Steps to Reproduce
-      description: Steps to reproduce the behavior
+      label: Steps to reproduce
+      description: The requests you sent or the actions you took, in order.
       placeholder: |
-        1. Go to '...'
-        2. Click on '....'
-        3. Scroll down to '....'
-        4. See error
+        1. POST /message/sendText/{instance} with ...
+        2. ...
     validations:
       required: true
 
-  - type: textarea
-    id: expected
+  - type: input
+    id: version
     attributes:
-      label: ✅ Expected Behavior
-      description: A clear and concise description of what you expected to happen.
-      placeholder: What should happen?
-    validations:
-      required: true
-
-  - type: textarea
-    id: actual
-    attributes:
-      label: ❌ Actual Behavior
-      description: A clear and concise description of what actually happened.
-      placeholder: What actually happened?
+      label: Version
+      description: The server version (`version` in package.json, or the `/` endpoint) or the image tag you run.
+      placeholder: e.g. 3.6.10
     validations:
       required: true
 
   - type: textarea
     id: environment
     attributes:
-      label: 🌍 Environment
-      description: Please provide information about your environment
+      label: Environment
       value: |
-        - OS: [e.g. Ubuntu 20.04, Windows 10, macOS 12.0]
-        - Node.js version: [e.g. 18.17.0]
-        - Evolution API version: [e.g. 2.3.7]
-        - Database: [e.g. PostgreSQL 14, MySQL 8.0]
+        - Deployment: [e.g. Railway, Docker Compose, built from source]
+        - Database: [e.g. PostgreSQL 16, MySQL 8.0]
         - Connection type: [e.g. Baileys, WhatsApp Business API]
+        - Integrations involved: [e.g. webhooks, RabbitMQ, Chatwoot]
     validations:
       required: true
 
   - type: textarea
     id: logs
     attributes:
-      label: 📋 Logs
-      description: If applicable, add logs to help explain your problem.
-      placeholder: Paste relevant logs here...
+      label: Logs
+      description: Relevant log output. Remove API keys, tokens and phone numbers first.
       render: shell
 
   - type: textarea
     id: additional
     attributes:
-      label: 📝 Additional Context
-      description: Add any other context about the problem here.
-      placeholder: Any additional information...
+      label: Anything else

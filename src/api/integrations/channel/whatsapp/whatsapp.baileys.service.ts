@@ -99,7 +99,6 @@ import { sendsReadReceipt } from '@utils/read-receipts';
 import { sentStatusAdvances, sentStatusesBelow, status } from '@utils/renderStatus';
 import { safeFetchMedia, SafeFetchMediaResult, UnsafeMediaUrlError } from '@utils/safeFetchMedia';
 import { mediaFileName, mentionsEveryone } from '@utils/send-message-options';
-import { sendTelemetry } from '@utils/sendTelemetry';
 import { stripNul } from '@utils/strip-nul';
 import useMultiFileAuthStatePrisma from '@utils/use-multi-file-auth-state-prisma';
 import { AuthStateProvider } from '@utils/use-multi-file-auth-state-provider-files';
@@ -1639,7 +1638,6 @@ export class BaileysStartupService extends ChannelStartupService {
       const names = bestNamesByJid(contacts);
       const contactsRaw: { remoteJid: string; pushName?: string; profilePicUrl?: string; instanceId: string }[] = [];
       for await (const contact of contacts) {
-        this.logger.debug(`Updating contact: ${JSON.stringify(contact, null, 2)}`);
         contactsRaw.push({
           remoteJid: contact.id,
           pushName: names.get(contact.id)?.name,
@@ -1689,7 +1687,7 @@ export class BaileysStartupService extends ChannelStartupService {
     }) => {
       try {
         if (syncType === proto.HistorySync.HistorySyncType.ON_DEMAND) {
-          this.logger.verbose({ event: 'received on-demand history sync', messages });
+          this.logger.verbose({ event: 'received on-demand history sync', messageCount: messages.length });
         }
         // One INFO line per batch, counts and dates only, so the reach of an import can be read from the logs.
         const batchStamps = messages.map((message) => Number(message.messageTimestamp)).filter((t) => t > 0);
@@ -1907,23 +1905,18 @@ export class BaileysStartupService extends ChannelStartupService {
               ].some((err) => param?.includes?.(err)),
             )
           ) {
-            this.logger.warn(`Message ignored with messageStubParameters: ${JSON.stringify(received, null, 2)}`);
+            this.logger.warn('Message ignored with messageStubParameters');
             continue;
           }
           if (received.message?.conversation || received.message?.extendedTextMessage?.text) {
             const text = received.message?.conversation || received.message?.extendedTextMessage?.text;
 
             if (text == 'requestPlaceholder' && !requestId) {
-              const messageId = await this.client.requestPlaceholderResend(received.key);
-
-              this.logger.verbose(`requested placeholder resync, id=${messageId}`);
-            } else if (requestId) {
-              this.logger.verbose({ event: 'Message received from phone', requestId, received });
+              await this.client.requestPlaceholderResend(received.key);
             }
 
             if (text == 'onDemandHistSync') {
-              const messageId = await this.client.fetchMessageHistory(50, received.key, received.messageTimestamp!);
-              this.logger.verbose(`requested on-demand sync, id=${messageId}`);
+              await this.client.fetchMessageHistory(50, received.key, received.messageTimestamp!);
             }
           }
 
@@ -1985,7 +1978,7 @@ export class BaileysStartupService extends ChannelStartupService {
                   data: { name: chatName },
                 });
               } catch {
-                this.logger.verbose(`Chat insert record ignored: ${received.key.remoteJid} - ${this.instanceId}`);
+                this.logger.verbose('Chat insert record ignored');
               }
             }
           }
@@ -2156,21 +2149,18 @@ export class BaileysStartupService extends ChannelStartupService {
             if (!cachedTimestamp) {
               if (!received.key.fromMe) {
                 if (msg.status === status[3]) {
-                  this.logger.log(`Update not read messages ${remoteJid}`);
                   await this.updateChatUnreadMessages(remoteJid);
                 } else if (msg.status === status[4]) {
-                  this.logger.log(`Update readed messages ${remoteJid} - ${timestamp}`);
                   await this.updateMessagesReadedByTimestamp(remoteJid, timestamp);
                 }
               } else {
                 // is send message by me
-                this.logger.log(`Update readed messages ${remoteJid} - ${timestamp}`);
                 await this.updateMessagesReadedByTimestamp(remoteJid, timestamp);
               }
 
               await this.baileysCache.set(messageKey, true, this.MESSAGE_CACHE_TTL_SECONDS);
             } else {
-              this.logger.info(`Update readed messages duplicated ignored [avoid deadlock]: ${messageKey}`);
+              this.logger.info('Ignoring duplicate read message update to avoid deadlock');
             }
 
             // A duplicate (already stored, e.g. by history sync) keeps its stored media.
@@ -2257,9 +2247,12 @@ export class BaileysStartupService extends ChannelStartupService {
             }
           }
 
-          this.logger.verbose(messageRaw);
+          this.logger.verbose({
+            event: Events.MESSAGES_UPSERT,
+            messageType: messageRaw.messageType,
+            fromMe: messageRaw.key?.fromMe === true,
+          });
 
-          sendTelemetry(`received.message.${messageRaw.messageType ?? 'unknown'}`);
           if (messageRaw.key.remoteJid?.includes('@lid') && messageRaw.key.remoteJidAlt) {
             messageRaw.key.remoteJid = messageRaw.key.remoteJidAlt;
           }
@@ -2348,7 +2341,7 @@ export class BaileysStartupService extends ChannelStartupService {
       settings: any,
       replayed = false,
     ) => {
-      this.logger.verbose(`Update messages ${JSON.stringify(args, undefined, 2)}`);
+      this.logger.verbose({ event: Events.MESSAGES_UPDATE, messageCount: args.length });
 
       const readChatToUpdate: Record<string, true> = {}; // {remoteJid: true}
 
@@ -2460,7 +2453,7 @@ export class BaileysStartupService extends ChannelStartupService {
             }
 
             if (!findMessage?.id) {
-              this.logger.warn(`Original message not found for update. Skipping. Key: ${JSON.stringify(key)}`);
+              this.logger.warn('Skipping update because the original message was not found');
               continue;
             }
             message.messageId = findMessage.id;
@@ -2496,7 +2489,6 @@ export class BaileysStartupService extends ChannelStartupService {
 
               if (!cachedTimestamp) {
                 if (status[update.status] === status[4]) {
-                  this.logger.log(`Update as read in message.update ${remoteJid} - ${timestamp}`);
                   await this.updateMessagesReadedByTimestamp(remoteJid, timestamp);
                   await this.baileysCache.set(messageKey, true, this.MESSAGE_CACHE_TTL_SECONDS);
                 }
@@ -2506,9 +2498,7 @@ export class BaileysStartupService extends ChannelStartupService {
                   data: { status: status[update.status] },
                 });
               } else {
-                this.logger.info(
-                  `Update readed messages duplicated ignored in message.update [avoid deadlock]: ${messageKey}`,
-                );
+                this.logger.info('Ignoring duplicate read message update to avoid deadlock');
               }
             } else if (key.fromMe && sentStatusAdvances(findMessage.status, status[update.status])) {
               // A sent message's status follows its receipts, upward only (see #67). The condition is repeated in
@@ -3231,11 +3221,9 @@ export class BaileysStartupService extends ChannelStartupService {
 
     const sender = isWA.jid.toLowerCase();
 
-    this.logger.verbose(`Sending message to ${sender}`);
-
     try {
       if (options?.delay) {
-        this.logger.verbose(`Typing for ${options.delay}ms to ${sender}`);
+        this.logger.verbose(`Typing for ${options.delay}ms`);
         if (options.delay > 20000) {
           let remainingDelay = options.delay;
           while (remainingDelay > 20000) {
@@ -3471,7 +3459,7 @@ export class BaileysStartupService extends ChannelStartupService {
         }
       }
 
-      this.logger.verbose(messageSent);
+      this.logger.verbose({ event: Events.SEND_MESSAGE, fromMe: messageRaw.key?.fromMe === true });
 
       this.sendDataWebhook(Events.SEND_MESSAGE, messageRaw);
 
@@ -4448,7 +4436,6 @@ export class BaileysStartupService extends ChannelStartupService {
         const cached = cachedNumbers.find((cached) => cached.jidOptions.includes(user.jid.replace('+', '')));
 
         if (cached) {
-          this.logger.verbose(`Number ${user.number} found in cache`);
           return new OnWhatsAppDto(
             cached.remoteJid,
             true,
@@ -5165,7 +5152,6 @@ export class BaileysStartupService extends ChannelStartupService {
       const cacheConf = this.configService.get<CacheConf>('CACHE');
 
       if ((cacheConf?.REDIS?.ENABLED && cacheConf?.REDIS?.URI !== '') || cacheConf?.LOCAL?.ENABLED) {
-        this.logger.verbose(`Updating cache for group: ${groupJid}`);
         await groupMetadataCache.set(groupJid, { timestamp: Date.now(), data: meta });
       }
 
@@ -5214,7 +5200,6 @@ export class BaileysStartupService extends ChannelStartupService {
 
     if ((cacheConf?.REDIS?.ENABLED && cacheConf?.REDIS?.URI !== '') || cacheConf?.LOCAL?.ENABLED) {
       if (await groupMetadataCache?.has(groupJid)) {
-        this.logger.verbose(`Cache request for group: ${groupJid}`);
         const meta = await groupMetadataCache.get(groupJid);
 
         if (Date.now() - meta.timestamp > 3600000) {
@@ -5224,7 +5209,6 @@ export class BaileysStartupService extends ChannelStartupService {
         return meta.data;
       }
 
-      this.logger.verbose(`Cache request for group: ${groupJid} - not found`);
       return await this.updateGroupMetadataCache(groupJid);
     }
 
@@ -6066,7 +6050,7 @@ export class BaileysStartupService extends ChannelStartupService {
   }
 
   public async baileysSendNode(stanza: any) {
-    this.logger.verbose(`stanza: ${JSON.stringify(stanza)}`);
+    this.logger.verbose({ event: 'baileys sendNode', tag: stanza?.tag });
     const response = await this.client.sendNode(stanza);
 
     return response;

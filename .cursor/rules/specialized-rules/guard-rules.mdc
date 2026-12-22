@@ -1,11 +1,11 @@
 ---
-description: Guard patterns for authentication and authorization in Evolution API
+description: Guard patterns for authentication and authorization in automata-whatsapp-server
 globs:
   - "src/api/guards/**/*.ts"
 alwaysApply: false
 ---
 
-# Evolution API Guard Rules
+# automata-whatsapp-server Guard Rules
 
 ## Guard Structure Pattern
 
@@ -138,40 +138,6 @@ export async function instanceLoggedGuard(req: Request, _: Response, next: NextF
 
   next();
 }
-```
-
-## Telemetry Guard Pattern
-
-### Telemetry Collection
-```typescript
-class Telemetry {
-  public collectTelemetry(req: Request, res: Response, next: NextFunction): void {
-    // Collect telemetry data
-    const telemetryData = {
-      route: req.originalUrl,
-      method: req.method,
-      timestamp: new Date(),
-      userAgent: req.get('User-Agent'),
-    };
-
-    // Send telemetry asynchronously (don't block request)
-    setImmediate(() => {
-      this.sendTelemetry(telemetryData);
-    });
-
-    next();
-  }
-
-  private async sendTelemetry(data: any): Promise<void> {
-    try {
-      // Send telemetry data
-    } catch (error) {
-      // Silently fail - don't affect main request
-    }
-  }
-}
-
-export default Telemetry;
 ```
 
 ## Guard Composition Pattern

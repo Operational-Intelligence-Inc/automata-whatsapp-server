@@ -204,7 +204,7 @@ async function writeEntry(
         existingRecord.lid === dataPayload.lid;
 
       if (isDataSame) {
-        logger.verbose(`[saveOnWhatsappCache] Data for ${remoteJid} is already up-to-date. Skipping update.`);
+        logger.verbose('[saveOnWhatsappCache] Data is already up-to-date. Skipping update.');
         // Unchanged, but seen again: refresh "updatedAt" (at most daily) so a number still in use doesn't expire
         // from the cache and get purged (see #99).
         return shouldRefreshRow(existingRecord.updatedAt, now, days) ? existingRecord.id : null;
@@ -217,7 +217,7 @@ async function writeEntry(
       return null;
     } catch (e) {
       if (attempt === 1 && isUniqueConstraintError(e)) {
-        logger.verbose(`[saveOnWhatsappCache] ${remoteJid} was written concurrently, merging into that row.`);
+        logger.verbose('[saveOnWhatsappCache] Row was written concurrently, merging into it.');
         continue;
       }
       throw e;
