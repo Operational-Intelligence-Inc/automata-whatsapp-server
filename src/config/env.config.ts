@@ -435,6 +435,8 @@ export type Proxy = {
   PROTOCOL?: string;
   USERNAME?: string;
   PASSWORD?: string;
+  /** Lets an instance proxy point at a private or internal address. Off: a tenant must not reach this network. */
+  ALLOW_PRIVATE_HOST: boolean;
 };
 
 export type AudioConverter = {
@@ -974,6 +976,7 @@ export class ConfigService {
         PROTOCOL: process.env?.PROXY_PROTOCOL,
         USERNAME: process.env?.PROXY_USERNAME,
         PASSWORD: process.env?.PROXY_PASSWORD,
+        ALLOW_PRIVATE_HOST: process.env?.PROXY_ALLOW_PRIVATE_HOST === 'true',
       },
       AUDIO_CONVERTER: {
         API_URL: process.env?.API_AUDIO_CONVERTER,
