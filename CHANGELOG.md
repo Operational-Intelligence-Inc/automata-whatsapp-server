@@ -1,6 +1,6 @@
 # 3.6.11 (2026-12-22)
 
-Security hardening ported from upstream 2.4.0, adapted to this fork, plus one SSRF fix of our own.
+Security hardening ported from upstream 2.4.0, adapted to this fork, plus one SSRF fix of our own. This release also drops what was left of the Evolution brand, with the bundled manager UI and the route telemetry: Evolution Foundation's licensing FAQ says forks without license activation may not use the Evolution name, logo or visual identity, and must use their own name.
 
 ### Security
 
@@ -14,15 +14,36 @@ Security hardening ported from upstream 2.4.0, adapted to this fork, plus one SS
 
 * **Idle connections stay open for 95 seconds** (upstream #2813). Node closes an idle keep-alive connection after 5 seconds, so a proxy or pooled client that reused one just then failed with `ECONNRESET` or a 502. Set `SERVER_KEEPALIVE_TIMEOUT` (ms) to change it.
 
+### Removed
+
+* **Evolution Manager is no longer bundled.** The server served Evolution Foundation's manager UI, with its name and logo, at `/manager`, and its files at `/assets/*`. Both now return 404, `SERVER_DISABLE_MANAGER` is gone, and `GET /` no longer returns a `manager` URL. The compose files no longer start the `evoapicloud/evolution-manager` frontend, and the `evolution-manager-v2` submodule is removed.
+* **Route telemetry is removed.** Unless `TELEMETRY_ENABLED=false`, every request path, each sent chatbot message and each received message type was posted with the server version to `log.evolution-api.com`. `TELEMETRY_ENABLED` and `TELEMETRY_URL` no longer do anything.
+* **The `public/` files are removed:** Evolution's logos and its maintainers' donation QR codes, served at `/images/*` and `/hover-evolution.png` and used nowhere.
+* **`Dockerfile.metrics` is removed.** It rebuilt this source on top of Evolution's official image. The image already serves `/metrics` when `METRICS_ENABLED=true`.
+
 ### Changed
 
 * **CI lints, tests and builds on Node 24** (upstream #2856), the version the image runs. It used Node 20.
+* **The server uses its own name instead of Evolution's:**
+  * WhatsApp's Linked devices list shows newly QR-paired sessions as "Automata" (`CONFIG_SESSION_PHONE_CLIENT`) instead of "Evolution API". Sessions linked earlier keep the name they were paired with.
+  * `GET /` answers "Welcome to the Automata WhatsApp Server, it is working!", and its `documentation` link points at this repository instead of Evolution's docs.
+  * Log lines start with `[Automata WhatsApp Server]` instead of `[Evolution API]`.
+  * The Chatwoot bot contact created with an inbox is named `Automata` unless `organization` is set, and has no avatar unless `logo` is set. It was named `EvolutionAPI`, with Evolution's logo loaded from evolution-api.com.
+  * The `/metrics` Basic auth realm is "Automata WhatsApp Server Metrics".
+  * The npm package is `automata-whatsapp-server`.
+  * The example and deploy files use the new name: the compose files, the swarm stack (now `Docker/swarm/automata_whatsapp_server.yaml`), the Prometheus and Grafana examples, and the n8n Chatwoot workflows in `Extras/`.
+
+  Names that running deployments depend on are unchanged: the `EVOLUTION` integration type, the `/evolutionBot` routes, the `evolution_*` metric names, the default queue, exchange, topic and cache prefixes, and the `/evolution/instances` path.
 
 ### Upgrade notes
 
 * **EvolutionBot:** set `EVOLUTIONBOT_ENABLED=true` to keep using it. Without it, `/evolutionBot/*` returns 404 and stored EvolutionBot bots stop answering.
-* **`fetchInstances`:** if `AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES` is not `true`, responses no longer include `token`, `Chatwoot.token`, `Proxy.password` or `Setting.wavoipToken`. Set it to `true` if a client reads them. The bundled manager reads the instance token from this response and was not rebuilt.
+* **`fetchInstances`:** if `AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES` is not `true`, responses no longer include `token`, `Chatwoot.token`, `Proxy.password` or `Setting.wavoipToken`. Set it to `true` if a client reads them.
 * **Instance proxies:** a proxy whose host resolves to a private, loopback or link-local address is refused with a 400, unless `PROXY_ALLOW_PRIVATE_HOST=true`.
+* **Manager:** if you used `/manager`, manage instances through the REST API, or from Automata.
+* **Linked device name:** set `CONFIG_SESSION_PHONE_CLIENT` if new sessions should show another name than "Automata".
+* **`GET /`:** a client that matched its `message` text, or read its `manager` field, needs updating.
+* **`docker-compose.yaml`:** the volumes are renamed (`evolution_instances` to `whatsapp_instances`, `evolution_redis` to `redis_data`), and the Postgres service is now `postgres`, the host `.env.example` already used. Compose creates the renamed volumes empty, so copy the old ones before you start it, for example `docker run --rm -v <project>_evolution_instances:/from -v <project>_whatsapp_instances:/to alpine cp -a /from/. /to/`, or keep the old names in your copy of the file. If your `.env` connects to `evolution-postgres`, change the host to `postgres`.
 
 # 3.6.10 (2026-12-22)
 

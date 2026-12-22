@@ -1,7 +1,7 @@
 {
-  "name": "evolution-api",
+  "name": "automata-whatsapp-server",
   "version": "3.6.11",
-  "description": "Rest api for communication with WhatsApp",
+  "description": "Self-hosted WhatsApp REST API for Automata, based on Evolution API",
   "main": "./dist/main.js",
   "type": "commonjs",
   "scripts": {
@@ -26,7 +26,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/evolution-foundation/evolution-api.git"
+    "url": "git+https://github.com/Operational-Intelligence-Inc/automata-whatsapp-server.git"
   },
   "keywords": [
     "chat",
@@ -44,15 +44,12 @@
     "multi-device",
     "bot"
   ],
-  "author": {
-    "name": "Davidson Gomes",
-    "email": "contato@evolution-api.com"
-  },
+  "author": "Operational Intelligence Inc",
   "license": "Apache-2.0",
   "bugs": {
-    "url": "https://github.com/evolution-foundation/evolution-api/issues"
+    "url": "https://github.com/Operational-Intelligence-Inc/automata-whatsapp-server/issues"
   },
-  "homepage": "https://github.com/evolution-foundation/evolution-api#readme",
+  "homepage": "https://github.com/Operational-Intelligence-Inc/automata-whatsapp-server#readme",
   "lint-staged": {
     "src/**/*.{ts,js}": [
       "eslint --fix"

@@ -1,11 +1,11 @@
 ---
-description: Router patterns for Evolution API
+description: Router patterns for automata-whatsapp-server
 globs:
   - "src/api/routes/**/*.ts"
 alwaysApply: false
 ---
 
-# Evolution API Route Rules
+# automata-whatsapp-server Route Rules
 
 ## Router Base Pattern
 
@@ -52,7 +52,6 @@ export class ExampleRouter extends RouterBroker {
 import { Router } from 'express';
 import { authGuard } from '@api/guards/auth.guard';
 import { instanceExistsGuard, instanceLoggedGuard } from '@api/guards/instance.guard';
-import Telemetry from '@api/guards/telemetry.guard';
 
 enum HttpStatus {
   OK = 200,
@@ -66,18 +65,15 @@ enum HttpStatus {
 
 const router: Router = Router();
 const guards = [instanceExistsGuard, instanceLoggedGuard, authGuard['apikey']];
-const telemetry = new Telemetry();
 
 router
-  .use((req, res, next) => telemetry.collectTelemetry(req, res, next))
   .get('/', async (req, res) => {
     res.status(HttpStatus.OK).json({
       status: HttpStatus.OK,
-      message: 'Welcome to the Evolution API, it is working!',
+      message: 'Welcome to the Automata WhatsApp Server, it is working!',
       version: packageJson.version,
       clientName: process.env.DATABASE_CONNECTION_CLIENT_NAME,
-      manager: !serverConfig.DISABLE_MANAGER ? `${req.protocol}://${req.get('host')}/manager` : undefined,
-      documentation: `https://doc.evolution-api.com`,
+      documentation: 'https://github.com/Operational-Intelligence-Inc/automata-whatsapp-server',
       whatsappWebVersion: (await fetchLatestWaWebVersion({})).version.join('.'),
     });
   })

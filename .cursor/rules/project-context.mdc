@@ -1,10 +1,10 @@
 ---
-description: Evolution API project-specific context and constraints
+description: Project-specific context and constraints
 globs:
 alwaysApply: true
 ---
 
-# Evolution API Project Context
+# automata-whatsapp-server Project Context
 
 ## Cross-References
 - **Core Development**: @core-development.mdc for fundamental development principles
@@ -147,7 +147,7 @@ alwaysApply: true
 - **SECURITY**: Secure by default with proper validation
 - **SCALABILITY**: Design for horizontal scaling
 
-## Evolution API Specific Development Patterns
+## Project-Specific Development Patterns
 
 ### Instance Management
 - **LIFECYCLE**: Proper instance creation, connection, and cleanup
