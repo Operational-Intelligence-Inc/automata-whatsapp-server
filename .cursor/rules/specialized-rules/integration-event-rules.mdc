@@ -1,11 +1,11 @@
 ---
-description: Event integration patterns for Evolution API
+description: Event integration patterns for automata-whatsapp-server
 globs:
   - "src/api/integrations/event/**/*.ts"
 alwaysApply: false
 ---
 
-# Evolution API Event Integration Rules
+# automata-whatsapp-server Event Integration Rules
 
 ## Event Manager Pattern
 
@@ -269,7 +269,7 @@ export class WebhookController extends EventController {
 
       const headers = {
         'Content-Type': 'application/json',
-        'User-Agent': 'Evolution-API-Webhook',
+        'User-Agent': 'Automata-WhatsApp-Webhook',
         ...webhookConfig.headers,
       };
 
@@ -468,7 +468,7 @@ export class RabbitmqController extends EventController {
       this.connection = await amqp.connect(rabbitmqConfig.URI);
       this.channel = await this.connection.createChannel();
 
-      // Declare exchange for Evolution API events
+      // Declare exchange for automata-whatsapp-server events
       await this.channel.assertExchange('evolution-events', 'topic', { durable: true });
 
       this.logger.log('RabbitMQ connection established');

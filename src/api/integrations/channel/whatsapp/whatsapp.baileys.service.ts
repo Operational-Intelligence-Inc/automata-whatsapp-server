@@ -99,7 +99,6 @@ import { sendsReadReceipt } from '@utils/read-receipts';
 import { sentStatusAdvances, sentStatusesBelow, status } from '@utils/renderStatus';
 import { safeFetchMedia, SafeFetchMediaResult, UnsafeMediaUrlError } from '@utils/safeFetchMedia';
 import { mediaFileName, mentionsEveryone } from '@utils/send-message-options';
-import { sendTelemetry } from '@utils/sendTelemetry';
 import { stripNul } from '@utils/strip-nul';
 import useMultiFileAuthStatePrisma from '@utils/use-multi-file-auth-state-prisma';
 import { AuthStateProvider } from '@utils/use-multi-file-auth-state-provider-files';
@@ -2254,7 +2253,6 @@ export class BaileysStartupService extends ChannelStartupService {
             fromMe: messageRaw.key?.fromMe === true,
           });
 
-          sendTelemetry(`received.message.${messageRaw.messageType ?? 'unknown'}`);
           if (messageRaw.key.remoteJid?.includes('@lid') && messageRaw.key.remoteJidAlt) {
             messageRaw.key.remoteJid = messageRaw.key.remoteJidAlt;
           }

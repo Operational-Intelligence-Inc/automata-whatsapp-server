@@ -1,12 +1,12 @@
 ---
-description: Type definitions and interfaces for Evolution API
+description: Type definitions and interfaces for automata-whatsapp-server
 globs:
   - "src/api/types/**/*.ts"
   - "src/@types/**/*.ts"
 alwaysApply: false
 ---
 
-# Evolution API Type Rules
+# automata-whatsapp-server Type Rules
 
 ## Namespace Pattern
 
@@ -147,7 +147,7 @@ export const TypeMediaMessage = [
   'audioMessage',
   'videoMessage',
   'stickerMessage',
-  'ptvMessage', // Evolution API includes this
+  'ptvMessage', // this project includes this
 ];
 
 export const MessageSubtype = [

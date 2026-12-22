@@ -1,12 +1,12 @@
 ---
-description: Controller patterns for Evolution API
+description: Controller patterns for automata-whatsapp-server
 globs:
   - "src/api/controllers/**/*.ts"
   - "src/api/integrations/**/controllers/*.ts"
 alwaysApply: false
 ---
 
-# Evolution API Controller Rules
+# automata-whatsapp-server Controller Rules
 
 ## Controller Structure Pattern
 
@@ -29,7 +29,7 @@ export class ExampleController {
 
 ### Service Injection
 ```typescript
-// CORRECT - Evolution API pattern
+// CORRECT - project pattern
 export class ChatController {
   constructor(private readonly waMonitor: WAMonitoringService) {}
 
@@ -52,7 +52,7 @@ export class ChatController {
 
 ### Instance Parameter Pattern
 ```typescript
-// CORRECT - Evolution API pattern (destructuring instanceName)
+// CORRECT - project pattern (destructuring instanceName)
 public async fetchCatalog({ instanceName }: InstanceDto, data: getCatalogDto) {
   return await this.waMonitor.waInstances[instanceName].fetchCatalog(instanceName, data);
 }

@@ -47,7 +47,6 @@ export type HttpServer = {
   PORT: number;
   URL: string;
   DISABLE_DOCS: boolean;
-  DISABLE_MANAGER: boolean;
   /** Milliseconds an idle keep-alive connection stays open (Node's own default is 5 s). */
   KEEPALIVE_TIMEOUT: number;
 };
@@ -427,11 +426,6 @@ export type Metrics = {
   ALLOWED_IPS?: string;
 };
 
-export type Telemetry = {
-  ENABLED: boolean;
-  URL?: string;
-};
-
 export type Proxy = {
   HOST?: string;
   PORT?: string;
@@ -498,7 +492,6 @@ export interface Env {
   S3?: S3;
   AUTHENTICATION: Auth;
   METRICS: Metrics;
-  TELEMETRY: Telemetry;
   PROXY: Proxy;
   AUDIO_CONVERTER: AudioConverter;
   FACEBOOK: Facebook;
@@ -537,7 +530,6 @@ export class ConfigService {
         PORT: Number.parseInt(process.env.SERVER_PORT) || 8080,
         URL: process.env.SERVER_URL,
         DISABLE_DOCS: process.env?.SERVER_DISABLE_DOCS === 'true',
-        DISABLE_MANAGER: process.env?.SERVER_DISABLE_MANAGER === 'true',
         KEEPALIVE_TIMEOUT: positiveInteger(process.env?.SERVER_KEEPALIVE_TIMEOUT, 95_000),
       },
       CORS: {
@@ -873,7 +865,7 @@ export class ConfigService {
         },
       },
       CONFIG_SESSION_PHONE: {
-        CLIENT: process.env?.CONFIG_SESSION_PHONE_CLIENT || 'Evolution API',
+        CLIENT: process.env?.CONFIG_SESSION_PHONE_CLIENT || 'Automata',
         NAME: process.env?.CONFIG_SESSION_PHONE_NAME || 'Chrome',
       },
       QRCODE: {
@@ -973,10 +965,6 @@ export class ConfigService {
         USER: process.env?.METRICS_USER,
         PASSWORD: process.env?.METRICS_PASSWORD,
         ALLOWED_IPS: process.env?.METRICS_ALLOWED_IPS,
-      },
-      TELEMETRY: {
-        ENABLED: process.env?.TELEMETRY_ENABLED === undefined || process.env?.TELEMETRY_ENABLED === 'true',
-        URL: process.env?.TELEMETRY_URL,
       },
       PROXY: {
         HOST: process.env?.PROXY_HOST,

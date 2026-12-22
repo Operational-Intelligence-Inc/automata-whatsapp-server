@@ -1,10 +1,10 @@
-# Evolution API - AI Agent Guidelines
+# automata-whatsapp-server - AI Agent Guidelines
 
-This document provides comprehensive guidelines for AI agents (Claude, GPT, Cursor, etc.) working with the Evolution API codebase.
+This document provides comprehensive guidelines for AI agents (Claude, GPT, Cursor, etc.) working with the automata-whatsapp-server codebase, a fork of Evolution API.
 
 ## Project Overview
 
-**Evolution API** is a production-ready, multi-tenant WhatsApp API platform built with Node.js, TypeScript, and Express.js. It supports multiple WhatsApp providers and extensive integrations with chatbots, CRM systems, and messaging platforms.
+**automata-whatsapp-server** is a self-hosted, multi-tenant WhatsApp API server based on Evolution API, built with Node.js, TypeScript, and Express.js. It supports multiple WhatsApp providers and extensive integrations with chatbots, CRM systems, and messaging platforms.
 
 ## Project Structure & Module Organization
 
@@ -121,10 +121,10 @@ export class ExampleService {
   public async find(instance: InstanceDto): Promise<ExampleDto | null> {
     try {
       const result = await this.waMonitor.waInstances[instance.instanceName].findData();
-      return result || null; // Return null on not found (Evolution pattern)
+      return result || null; // Return null on not found (project pattern)
     } catch (error) {
       this.logger.error('Error finding data:', error);
-      return null; // Return null on error (Evolution pattern)
+      return null; // Return null on error (project pattern)
     }
   }
 }
@@ -161,7 +161,7 @@ export class ExampleRouter extends RouterBroker {
 
 #### DTO Pattern (Simple Classes)
 ```typescript
-// CORRECT - Evolution API pattern (no decorators)
+// CORRECT - project pattern (no decorators)
 export class ExampleDto {
   name: string;
   description?: string;
@@ -170,7 +170,7 @@ export class ExampleDto {
 
 // INCORRECT - Don't use class-validator decorators
 export class BadExampleDto {
-  @IsString() // ❌ Evolution API doesn't use decorators
+  @IsString() // ❌ this project doesn't use decorators
   name: string;
 }
 ```
@@ -230,7 +230,7 @@ const result = await this.prismaRepository.instance.findUnique({
 ### Channel Integration (WhatsApp Providers)
 - **Baileys**: WhatsApp Web with QR code authentication
 - **Business API**: Official Meta WhatsApp Business API  
-- **Evolution API**: Custom WhatsApp integration
+- **Evolution channel** (`EVOLUTION` integration type): Custom WhatsApp integration
 - **Pattern**: Extend base channel service classes
 
 ### Chatbot Integration
@@ -317,7 +317,6 @@ export DATABASE_PROVIDER=postgresql  # or mysql
 
 ### Vulnerability Reporting
 - See `SECURITY.md` for security vulnerability reporting process
-- Contact: `contato@evolution-api.com`
 
 ## Communication Standards
 
@@ -351,5 +350,4 @@ export DATABASE_PROVIDER=postgresql  # or mysql
 - **Structured logging**: Pino logger with correlation IDs
 - **Error tracking**: Comprehensive error scenarios
 - **Health checks**: Instance status and connection monitoring
-- **Telemetry**: Usage analytics (non-sensitive data only)
 

@@ -1,8 +1,8 @@
 {
   "dashboard": {
     "id": null,
-    "title": "Evolution API Monitoring",
-    "tags": ["evolution-api", "whatsapp", "monitoring"],
+    "title": "Automata WhatsApp Server Monitoring",
+    "tags": ["automata-whatsapp-server", "whatsapp", "monitoring"],
     "style": "dark",
     "timezone": "browser",
     "panels": [
@@ -12,7 +12,7 @@
         "type": "stat",
         "targets": [
           {
-            "expr": "up{job=\"evolution-api\"}",
+            "expr": "up{job=\"automata-whatsapp-server\"}",
             "legendFormat": "API Status"
           }
         ],

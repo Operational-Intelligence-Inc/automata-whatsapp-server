@@ -1,11 +1,11 @@
 ---
-description: Channel integration patterns for Evolution API
+description: Channel integration patterns for automata-whatsapp-server
 globs:
   - "src/api/integrations/channel/**/*.ts"
 alwaysApply: false
 ---
 
-# Evolution API Channel Integration Rules
+# automata-whatsapp-server Channel Integration Rules
 
 ## Channel Controller Pattern
 
@@ -325,7 +325,7 @@ export class BaileysStartupService extends ChannelStartupService {
       auth: state,
       logger: P({ level: 'error' }),
       printQRInTerminal: false,
-      browser: ['Evolution API', 'Chrome', '4.0.0'],
+      browser: ['Automata', 'Chrome', '4.0.0'],
       defaultQueryTimeoutMs: 60000,
     });
 

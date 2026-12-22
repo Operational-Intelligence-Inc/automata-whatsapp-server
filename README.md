@@ -89,8 +89,10 @@ curl -X POST http://localhost:8080/instance/create \
   with an outside server. Evolution API 2.4.0 and later answer
   `503 LICENSE_REQUIRED` until the instance is activated, then send periodic
   heartbeats; that code is not part of this fork. The route telemetry
-  inherited from Evolution API 2.3 is still on by default: set
-  `TELEMETRY_ENABLED=false` to turn it off.
+  inherited from Evolution API 2.3, which reported every request to
+  Evolution's server, is removed too.
+- **No bundled manager UI.** Evolution Manager, served at `/manager`, is
+  removed. Manage instances through the REST API, or from Automata.
 - **A global API key is required.** The server refuses to start when
   `AUTHENTICATION_API_KEY` is empty or one of the example keys published in
   Evolution's docs.
@@ -148,7 +150,6 @@ and set at least:
 | `DATABASE_CONNECTION_URI` | The PostgreSQL connection string |
 | `CACHE_REDIS_ENABLED` | `true` |
 | `CACHE_REDIS_URI` | The Redis connection string |
-| `TELEMETRY_ENABLED` | `false`, unless you want to send route telemetry to Evolution's server |
 
 Database migrations run when the container starts. `.env.example` documents
 every other variable.
@@ -163,9 +164,9 @@ enabled. Read [Moving from Evolution API](#moving-from-evolution-api) before
 you point it at an existing database.
 
 **Does it need a license key, or send data to Evolution's servers?**
-It needs no license key or activation. The route telemetry inherited from
-Evolution API 2.3 is on by default; set `TELEMETRY_ENABLED=false` to turn it
-off.
+No. It needs no license key or activation, and the route telemetry
+inherited from Evolution API 2.3 is removed, so it sends nothing to
+Evolution's servers.
 
 **Do I need Automata to use it?**
 No. It is a standalone REST API server. Automata is one client of it, and the
