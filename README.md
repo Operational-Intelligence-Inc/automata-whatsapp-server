@@ -11,6 +11,7 @@
   <a href="https://getautomata.app">Website</a> ·
   <a href="https://www.getautomata.app/docs/connections/whatsapp">Documentation</a> ·
   <a href="https://github.com/Operational-Intelligence-Inc/automata-whatsapp-server/releases">Releases</a> ·
+  <a href="https://github.com/ju-li/automata-mcp">Automata source</a> ·
   <a href="https://www.getautomata.app/contact">Contact</a>
 </p>
 
@@ -23,9 +24,10 @@
 Automata WhatsApp Server is a self-hosted REST API for WhatsApp. It links a
 WhatsApp number as a device by QR code, stores chats and messages in
 PostgreSQL, and lets your code read, send and receive them over HTTP and
-webhooks. It is the server [Automata](https://getautomata.app) uses to connect
-WhatsApp accounts to Claude, ChatGPT and other AI clients, and it runs on its
-own just as well.
+webhooks. [Automata](https://getautomata.app), an
+[open-source](https://github.com/ju-li/automata-mcp) MCP server, uses it to
+connect WhatsApp accounts to Claude, ChatGPT and other AI clients, and it runs
+on its own just as well.
 
 It is based on [Evolution API](https://github.com/evolution-foundation/evolution-api)
 2.3.7 and keeps its REST API, so existing Evolution API clients work with it,
@@ -169,7 +171,8 @@ inherited from Evolution API 2.3 is removed, so it sends nothing to
 Evolution's servers.
 
 **Do I need Automata to use it?**
-No. It is a standalone REST API server. Automata is one client of it, and the
+No. It is a standalone REST API server. Automata
+([source](https://github.com/ju-li/automata-mcp)) is one client of it, and the
 Railway template deploys the two together.
 
 **Does it use the official WhatsApp Business API?**
