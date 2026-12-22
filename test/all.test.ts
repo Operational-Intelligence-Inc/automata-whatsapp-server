@@ -18,3 +18,4 @@ import './message-insert.test';
 import './unwrap-ephemeral.test';
 import './event-names.test';
 import './socket-proxy-options.test';
+import './chat-bot-sessions.test';
