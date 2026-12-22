@@ -5319,6 +5319,7 @@ export class BaileysStartupService extends ChannelStartupService {
         isCommunity: group.isCommunity,
         isCommunityAnnounce: group.isCommunityAnnounce,
         linkedParent: group.linkedParent,
+        suspended: group.suspended,
       };
     } catch (error) {
       if (reply === 'inner') {
@@ -5401,6 +5402,7 @@ export class BaileysStartupService extends ChannelStartupService {
         isCommunity: group.isCommunity,
         isCommunityAnnounce: group.isCommunityAnnounce,
         linkedParent: group.linkedParent,
+        suspended: group.suspended,
       };
 
       if (getParticipants.getParticipants == 'true') {
