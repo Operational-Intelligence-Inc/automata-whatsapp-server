@@ -115,7 +115,7 @@ export class ChatbotController {
   ) {
     if (userMessageDebounce[remoteJid]) {
       userMessageDebounce[remoteJid].message += `\n${content}`;
-      this.logger.log('message debounced: ' + userMessageDebounce[remoteJid].message);
+      this.logger.verbose('message debounced');
       clearTimeout(userMessageDebounce[remoteJid].timeoutId);
     } else {
       userMessageDebounce[remoteJid] = {
@@ -147,17 +147,17 @@ export class ChatbotController {
       }
 
       if (ignoreGroups && remoteJid.endsWith('@g.us')) {
-        this.logger.warn('Ignoring message from group: ' + remoteJid);
+        this.logger.verbose('Ignoring message from group');
         return true;
       }
 
       if (ignoreContacts && remoteJid.endsWith('@s.whatsapp.net')) {
-        this.logger.warn('Ignoring message from contact: ' + remoteJid);
+        this.logger.verbose('Ignoring message from contact');
         return true;
       }
 
       if (ignoreJids.includes(remoteJid)) {
-        this.logger.warn('Ignoring message from jid: ' + remoteJid);
+        this.logger.verbose('Ignoring message from ignored jid');
         return true;
       }
 
