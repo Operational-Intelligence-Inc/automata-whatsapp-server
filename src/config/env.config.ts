@@ -401,6 +401,7 @@ export type Dify = { ENABLED: boolean };
 export type N8n = { ENABLED: boolean };
 export type Evoai = { ENABLED: boolean };
 export type Flowise = { ENABLED: boolean };
+export type EvolutionBotConf = { ENABLED: boolean };
 
 export type S3 = {
   ACCESS_KEY: string;
@@ -489,6 +490,7 @@ export interface Env {
   N8N: N8n;
   EVOAI: Evoai;
   FLOWISE: Flowise;
+  EVOLUTIONBOT: EvolutionBotConf;
   CACHE: CacheConf;
   EVENT_QUEUE: EventQueueConf;
   S3?: S3;
@@ -920,6 +922,9 @@ export class ConfigService {
       },
       FLOWISE: {
         ENABLED: process.env?.FLOWISE_ENABLED === 'true',
+      },
+      EVOLUTIONBOT: {
+        ENABLED: process.env?.EVOLUTIONBOT_ENABLED === 'true',
       },
       CACHE: {
         REDIS: {
