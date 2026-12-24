@@ -1,3 +1,14 @@
+# Unreleased
+
+### Changed
+
+* **A message deleted for everyone keeps no content** (#151). Its row stays as a tombstone, so readers can count deletions and show a placeholder: key (with `deleted: true`), message type, timestamp, sender and `status: DELETED`. Its `message` becomes `{"deleted": true}`, `contextInfo` is cleared, and its stored media (the S3 object and its `Media` row) is removed. Its HD photo or video copies are wiped with it, and stored edits of it lose the new text they carried. This applies to revokes received live, to revokes in history sync (including one that arrives before the message it deletes), and to `DELETE /chat/deleteMessageForEveryone` with `DATABASE_DELETE_MESSAGE=true`. The `messages.delete` webhook is unchanged.
+* **Only the author, or a group admin, can delete a message.** A revoke from anyone else is refused, as the official client does, and the message is left as it was. The `messages.edited` webhook flags it with `rejected: true`. Before, any group member's revoke marked the message deleted.
+
+### Upgrade notes
+
+* **Messages deleted before this release still hold their content.** `prisma/scripts/wipe-deleted-messages.postgresql.sql` applies the same wipe to them. It cannot be undone: take a backup first. Run it once after deploying, with the server running: it works in small committed batches and holds no long lock. It writes the S3 objects of the deleted messages' media to `deleted-media-objects.txt` for you to remove from the bucket. PostgreSQL only.
+
 # 3.6.11 (2026-12-22)
 
 Security hardening ported from upstream 2.4.0, adapted to this fork, plus one SSRF fix of our own. This release also drops what was left of the Evolution brand, with the bundled manager UI and the route telemetry: Evolution Foundation's licensing FAQ says forks without license activation may not use the Evolution name, logo or visual identity, and must use their own name.
