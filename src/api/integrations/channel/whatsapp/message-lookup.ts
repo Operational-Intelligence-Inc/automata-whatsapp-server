@@ -16,7 +16,7 @@ export type MessageKeyLike = proto.IMessageKey & { remoteJidAlt?: string | null 
  * Same result as Baileys' jidNormalizedUser (drops agent and device, maps c.us to s.whatsapp.net), kept local so
  * this module loads without the Baileys runtime.
  */
-function normalizeJid(jid: string): string {
+export function normalizeJid(jid: string): string {
   const at = jid.indexOf('@');
   if (at < 0) {
     return jid;
