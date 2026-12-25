@@ -2,6 +2,8 @@
 import '@utils/instrumentSentry';
 // Then wrap the console (outside Sentry's wrapper) so libsignal can't print session keys.
 import '@utils/redactConsole';
+// Before the slower imports, so a stop during startup is a clean exit too.
+import '@utils/exitOnSignal';
 
 // Now import other modules
 import { ProviderFiles } from '@api/provider/sessions';
