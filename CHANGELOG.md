@@ -1,3 +1,13 @@
+# Unreleased
+
+### Fixed
+
+* **Less memory held per connection** (#161). Three caches held far more than they needed. Each message secret Baileys caches (32 bytes, 1,024 per connection) could keep a 64 KB block of memory alive; it now has its own memory. The map between phone numbers and LIDs kept every contact seen for three days; it now holds up to 10,000 entries per connection and reads the rest from the session store. Device lists were kept for 3.5 days because a TTL in seconds was written as milliseconds; they now last one hour, so sending to a contact again after that costs a device query.
+
+### Added
+
+* **`/metrics` reports the process's memory** (#161): RSS, V8 heap size, use and limit, external memory and buffers. The endpoint is still off unless `PROMETHEUS_METRICS=true`.
+
 # 3.6.13 (2026-12-24)
 
 ### Fixed

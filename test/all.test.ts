@@ -31,3 +31,5 @@ import './outbound-host.test';
 import './message-tombstone.test';
 import './creds-saver.test';
 import './apply-each.test';
+import './baileys-memory.test';
+import './process-memory-metrics.test';
