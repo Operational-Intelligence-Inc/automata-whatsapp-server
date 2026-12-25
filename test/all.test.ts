@@ -29,3 +29,4 @@ import './wa-web-version-resolver.test';
 import './public-instance.test';
 import './outbound-host.test';
 import './message-tombstone.test';
+import './creds-saver.test';
