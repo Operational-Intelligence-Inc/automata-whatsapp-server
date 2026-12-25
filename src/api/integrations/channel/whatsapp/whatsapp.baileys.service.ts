@@ -184,12 +184,34 @@ import {
   fallbackContactName,
   isEmptyContactUpdate,
   PickedContactName,
+  pickMessageContactName,
+  resolveContactName,
   shouldReplaceContactName,
 } from './contact-names';
 import { fullGroupMetadata } from './group-metadata-update';
 import { groupQueryFailureOf } from './group-query-error';
 import { insertUnlessStored } from './message-insert';
-import { alternateChatQuery, fullKeyQuery, hasChat, idOnlyQuery, lastChatMessageQuery } from './message-lookup';
+import {
+  alternateChatQuery,
+  fromMeOf,
+  fullKeyQuery,
+  hasChat,
+  idOnlyQuery,
+  lastChatMessageQuery,
+} from './message-lookup';
+import {
+  applyRevokesToBatch,
+  dualUploadParentIdOf,
+  editTargetIdOf,
+  mayRevoke,
+  PendingRevokes,
+  relatedRowsQuery,
+  Revoke,
+  senderJidsOf,
+  TOMBSTONE_MESSAGE,
+  tombstoneKey,
+  withoutEditContent,
+} from './message-tombstone';
 import { pairingRefusalOf } from './pairing-refusal';
 import { PendingMessageUpdates } from './pending-message-updates';
 import { decideOnClose, nextConflictCount, reconnectDelayMs, STABLE_CONNECTION_MS } from './reconnect.policy';
@@ -396,6 +418,9 @@ export class BaileysStartupService extends ChannelStartupService {
   // Cache TTL constants (in seconds)
   private readonly MESSAGE_CACHE_TTL_SECONDS = 5 * 60; // 5 minutes - avoid duplicate message processing
   private readonly UPDATE_CACHE_TTL_SECONDS = 30 * 60; // 30 minutes - avoid duplicate status updates
+
+  /** Revokes that arrived before the message they delete; it is wiped once stored (see #151). */
+  private readonly pendingRevokes = new PendingRevokes();
 
   /** Updates of sent messages that arrived before the message's row was stored (see #67). */
   private readonly pendingMessageUpdates = new PendingMessageUpdates<{
@@ -1843,12 +1868,18 @@ export class BaileysStartupService extends ChannelStartupService {
         });
 
         if (this.configService.get<Database>('DATABASE').SAVE_DATA.HISTORIC) {
-          const stored = await this.insertHistoryMessages(messagesRaw);
+          // Deleted messages are stored as tombstones, never with their content (see #151).
+          const revoked = await this.applyHistoryRevokes(messagesRaw);
+          const stored = await this.insertHistoryMessages(revoked.rows);
           this.logger.info(
             `history batch stored: type=${syncType} inserted=${stored.inserted} failed=${stored.failed}` +
               ` skippedKnown=${skipped.known} skippedIncomplete=${skipped.incomplete} skippedOutOfRange=${skipped.outOfRange}` +
+              (revoked.deleted || revoked.rejected
+                ? ` deleted=${revoked.deleted} revokesRejected=${revoked.rejected}`
+                : '') +
               (stored.firstError ? ` firstError=${stored.firstError}` : ''),
           );
+          await this.applyStoredRevokes(revoked.unresolved, revoked.groupAdmins);
           // Forget ids that never reached the table, so a later batch or re-import can still store them.
           for (const id of stored.failedIds) {
             messagesRepository?.delete(id);
@@ -2214,6 +2245,11 @@ export class BaileysStartupService extends ChannelStartupService {
                 }
               }
             }
+
+            // Its revoke may have arrived first (see #151). After the media step, which rewrites the row.
+            if (created) {
+              await this.applyPendingRevoke(msg);
+            }
           }
 
           if (this.localWebhook.enabled) {
@@ -2266,25 +2302,31 @@ export class BaileysStartupService extends ChannelStartupService {
             pushName: messageRaw.pushName,
           });
 
+          const contactJid = received.key.remoteJid;
+
+          if (contactJid === 'status@broadcast') {
+            continue;
+          }
+
           const contact = await this.prismaRepository.contact.findFirst({
-            where: { remoteJid: received.key.remoteJid, instanceId: this.instanceId },
+            where: { remoteJid: contactJid, instanceId: this.instanceId },
           });
+
+          // Only a received 1:1 message names its chat, and only by the rule in contact-names.ts. Baileys' own
+          // contacts.update can't be relied on for this row: it is keyed by the LID, and this JID may be the phone one.
+          const contactName = pickMessageContactName(received.key, received.pushName);
 
           const contactRaw: {
             remoteJid: string;
-            pushName: string;
+            pushName?: string;
             profilePicUrl?: string;
             instanceId: string;
           } = {
-            remoteJid: received.key.remoteJid,
-            pushName: received.key.fromMe ? '' : received.key.fromMe == null ? '' : cleanContactName(received.pushName),
-            profilePicUrl: (await this.profilePicture(received.key.remoteJid)).profilePictureUrl,
+            remoteJid: contactJid,
+            pushName: resolveContactName(contact, contactName, contactJid),
+            profilePicUrl: (await this.profilePicture(contactJid)).profilePictureUrl,
             instanceId: this.instanceId,
           };
-
-          if (contactRaw.remoteJid === 'status@broadcast') {
-            continue;
-          }
 
           if (contactRaw.remoteJid.includes('@s.whatsapp') || contactRaw.remoteJid.includes('@lid')) {
             await saveOnWhatsappCache([
@@ -2307,25 +2349,20 @@ export class BaileysStartupService extends ChannelStartupService {
                 contactRaw,
               );
             }
-
-            if (this.configService.get<Database>('DATABASE').SAVE_DATA.CONTACTS)
-              await this.prismaRepository.contact.upsert({
-                where: { remoteJid_instanceId: { remoteJid: contactRaw.remoteJid, instanceId: contactRaw.instanceId } },
-                create: contactRaw,
-                update: contactRaw,
-              });
-
-            continue;
+          } else {
+            this.sendDataWebhook(Events.CONTACTS_UPSERT, contactRaw);
           }
 
-          this.sendDataWebhook(Events.CONTACTS_UPSERT, contactRaw);
-
-          if (this.configService.get<Database>('DATABASE').SAVE_DATA.CONTACTS)
+          if (this.configService.get<Database>('DATABASE').SAVE_DATA.CONTACTS) {
             await this.prismaRepository.contact.upsert({
-              where: { remoteJid_instanceId: { remoteJid: contactRaw.remoteJid, instanceId: contactRaw.instanceId } },
-              update: contactRaw,
-              create: contactRaw,
+              where: { remoteJid_instanceId: { remoteJid: contactJid, instanceId: this.instanceId } },
+              create: { ...contactRaw, pushName: contactRaw.pushName ?? fallbackContactName(contactJid) },
+              update: { profilePicUrl: contactRaw.profilePicUrl },
             });
+            if (contactName) {
+              await this.applyContactNames(new Map([[contactJid, contactName]]));
+            }
+          }
         }
       } catch (error) {
         this.logger.error(error);
@@ -4631,11 +4668,10 @@ export class BaileysStartupService extends ChannelStartupService {
           });
           if (isLogicalDeleted) {
             if (!message) return response;
-            const existingKey = typeof message?.key === 'object' && message.key !== null ? message.key : {};
-            message = await this.prismaRepository.message.update({
-              where: { id: message.id },
-              data: { key: { ...existingKey, deleted: true }, status: 'DELETED' },
-            });
+            // The row stays as a tombstone without its content (see #151). The webhook below still describes the
+            // message as it was, as it did before.
+            await this.wipeRevokedMessage(message);
+            message = { ...message, key: tombstoneKey(message.key as object), status: 'DELETED' };
             if (this.configService.get<Database>('DATABASE').SAVE_DATA.MESSAGE_UPDATE) {
               const messageUpdate: any = {
                 messageId: message.id,
@@ -5642,8 +5678,10 @@ export class BaileysStartupService extends ChannelStartupService {
    *
    * - Only MESSAGE_EDIT changes content, and only when it comes from the original message's author. Anyone who can
    *   message the account could otherwise craft an "edit" with the id of any stored message and replace its text.
-   * - REVOKE (delete for everyone; also an absent type) marks the row DELETED. It never marks it EDITED, and the
-   *   content is kept. messages.update still sends the delete webhook and writes its MessageUpdate row.
+   * - REVOKE (delete for everyone; also an absent type) turns the row into a tombstone: status DELETED, content wiped
+   *   (see #151). Only from the author, or a group admin, since the wipe can't be undone. A revoke whose message is
+   *   not stored yet is kept until it is. messages.update still sends the delete webhook and writes its
+   *   MessageUpdate row.
    * - Any other protocol type (ephemeral settings, ...) leaves stored rows alone.
    *
    * The target is looked up in the chat the protocol message arrived in, using the outer key's chat and fromMe. That
@@ -5662,8 +5700,25 @@ export class BaileysStartupService extends ChannelStartupService {
     }
 
     const target = await this.getMessageByFullKey({ ...received.key, id: targetId });
+    const revoke: Revoke | undefined =
+      type === REVOKE
+        ? {
+            sender: received.key as ExtendedIMessageKey,
+            senderParticipant: received.participant,
+            target: { ...(received.key as ExtendedIMessageKey), id: targetId, fromMe: fromMeOf(received.key) },
+          }
+        : undefined;
+
     if (!target) {
+      if (revoke) {
+        this.pendingRevokes.add(revoke);
+      }
       return 'not_found';
+    }
+
+    if (revoke && !(await this.authorizeRevoke(revoke, target.key as ExtendedIMessageKey))) {
+      this.logger.warn(`Rejected revoke of message ${targetId}: the sender is neither its author nor a group admin`);
+      return 'rejected';
     }
 
     if (type === MESSAGE_EDIT && !isSameAuthor(target.key as ExtendedIMessageKey, received)) {
@@ -5679,11 +5734,7 @@ export class BaileysStartupService extends ChannelStartupService {
     }
 
     if (type === REVOKE) {
-      const existingKey = typeof target.key === 'object' && target.key !== null ? target.key : {};
-      await this.prismaRepository.message.update({
-        where: { id: target.id },
-        data: { key: { ...(existingKey as object), deleted: true }, status: 'DELETED' },
-      });
+      await this.wipeRevokedMessage(target);
       return 'deleted';
     }
 
@@ -5711,6 +5762,188 @@ export class BaileysStartupService extends ChannelStartupService {
     });
 
     return 'edited';
+  }
+
+  /**
+   * Turns a deleted message's row into a tombstone (see #151): `message` becomes TOMBSTONE_MESSAGE, contextInfo is
+   * cleared and its media removed. Its dual-upload copies (HD photo or video) go the same way, since a revoke names
+   * only the original, and stored edits of it lose the new text they carried. Running it again changes nothing.
+   */
+  private async wipeRevokedMessage(target: Pick<Message, 'id' | 'key' | 'messageTimestamp'>): Promise<void> {
+    const key = (target.key ?? {}) as ExtendedIMessageKey;
+    const related = key.id
+      ? ((await this.prismaRepository.$queryRaw(
+          relatedRowsQuery(this.instanceId, { id: target.id, key, messageTimestamp: target.messageTimestamp }),
+        )) as Pick<Message, 'id' | 'key' | 'message'>[])
+      : [];
+    const copies = related.filter((row) => dualUploadParentIdOf(row.message) === key.id);
+    const edits = related.filter((row) => editTargetIdOf(row.message) === key.id);
+
+    for (const row of [target, ...copies]) {
+      await this.prismaRepository.message.update({
+        where: { id: row.id },
+        data: {
+          key: tombstoneKey(row.key as Prisma.JsonObject),
+          message: { ...TOMBSTONE_MESSAGE },
+          contextInfo: Prisma.DbNull,
+          status: 'DELETED',
+        },
+      });
+    }
+
+    for (const row of edits) {
+      await this.prismaRepository.message.update({
+        where: { id: row.id },
+        data: { message: withoutEditContent(row.message) as Prisma.InputJsonValue, contextInfo: Prisma.DbNull },
+      });
+    }
+
+    await this.purgeMedia([target.id, ...copies.map((row) => row.id)]);
+    this.pendingRevokes.forget(key);
+  }
+
+  /**
+   * Removes the stored media of deleted messages: the S3 object, then its Media row. A row whose object could not be
+   * removed is kept, so the object can still be found and removed by hand.
+   */
+  private async purgeMedia(messageIds: string[]): Promise<void> {
+    const media = await this.prismaRepository.media.findMany({
+      where: { messageId: { in: messageIds } },
+      select: { id: true, fileName: true },
+    });
+
+    for (const item of media) {
+      if (!this.configService.get<S3>('S3').ENABLE) {
+        this.logger.warn(`S3 is off: kept the media of deleted message row ${item.id}, remove its object by hand`);
+        continue;
+      }
+      try {
+        const result = await s3Service.deleteFile('evolution-api', item.fileName);
+        if (result instanceof Error) {
+          throw result;
+        }
+        await this.prismaRepository.media.delete({ where: { id: item.id } });
+      } catch (error) {
+        this.logger.error({ localError: 'purgeMedia', mediaId: item.id, error: error?.message ?? error });
+      }
+    }
+  }
+
+  /** Wipes a message just stored if a revoke for it arrived first (see #151). */
+  private async applyPendingRevoke(stored: Pick<Message, 'id' | 'key' | 'messageTimestamp'>): Promise<void> {
+    const key = stored.key as ExtendedIMessageKey;
+    const revoke = this.pendingRevokes.find(key);
+    if (!revoke) {
+      return;
+    }
+    if (await this.authorizeRevoke(revoke, key)) {
+      await this.wipeRevokedMessage(stored);
+    } else {
+      this.logger.warn(`Rejected pending revoke of message ${key.id}: sender is neither its author nor a group admin`);
+      this.pendingRevokes.forget(key);
+    }
+  }
+
+  /** Whether a revoke's sender may delete the message; looks up the group's admins only when it has to. */
+  private async authorizeRevoke(
+    revoke: Revoke,
+    targetKey: ExtendedIMessageKey,
+    admins?: Map<string, Set<string>>,
+  ): Promise<boolean> {
+    if (mayRevoke(revoke, targetKey, admins?.get(revoke.sender.remoteJid))) {
+      return true;
+    }
+    if (revoke.senderIsAdmin === undefined) {
+      revoke.senderIsAdmin = await this.isRevokeSenderAdmin(revoke, admins);
+    }
+    return mayRevoke(revoke, targetKey);
+  }
+
+  /** Whether a revoke comes from an admin of the group it was sent in. False outside groups or when unknown. */
+  private async isRevokeSenderAdmin(revoke: Revoke, admins?: Map<string, Set<string>>): Promise<boolean> {
+    const groupJid = revoke.sender.remoteJid;
+    if (fromMeOf(revoke.sender) || !groupJid || !isJidGroup(groupJid)) {
+      return false;
+    }
+    const groupAdmins = admins?.get(groupJid) ?? (await this.groupAdmins([groupJid])).get(groupJid);
+    return [...senderJidsOf(revoke)].some((jid) => groupAdmins?.has(jid));
+  }
+
+  /** The admins of each group, as normalised JIDs in every form WhatsApp gave (id, LID, phone number). */
+  private async groupAdmins(groupJids: string[]): Promise<Map<string, Set<string>>> {
+    const admins = new Map<string, Set<string>>();
+    for (const groupJid of new Set(groupJids.filter((jid) => jid && isJidGroup(jid)))) {
+      const jids = new Set<string>();
+      try {
+        const metadata = await this.getGroupMetadataCache(groupJid);
+        for (const participant of metadata?.participants ?? []) {
+          if (!participant.admin) continue;
+          for (const jid of [participant.id, participant.lid, participant.phoneNumber]) {
+            if (jid) jids.add(jidNormalizedUser(jid));
+          }
+        }
+      } catch (error) {
+        this.logger.warn(`Could not read the admins of a group to check a revoke: ${error?.message ?? error}`);
+      }
+      admins.set(groupJid, jids);
+    }
+    return admins;
+  }
+
+  /**
+   * Applies the revokes in a history-sync batch, and pending ones, to the batch before it is stored (see #151).
+   * Returns the rows to store and the revokes whose message is not in the batch.
+   */
+  private async applyHistoryRevokes(rows: any[]) {
+    // Group admins are looked up only for revokes that don't come from the author, then the batch is run again.
+    const groupAdmins = new Map<string, Set<string>>();
+    const missing = new Set<string>();
+    const options = {
+      pendingFor: (key: ExtendedIMessageKey) => this.pendingRevokes.find(key),
+      authorize: (revoke: Revoke, targetKey: ExtendedIMessageKey) => {
+        const groupJid = revoke.sender.remoteJid;
+        if (mayRevoke(revoke, targetKey, groupAdmins.get(groupJid))) return true;
+        if (!groupAdmins.has(groupJid) && !fromMeOf(revoke.sender) && isJidGroup(groupJid)) missing.add(groupJid);
+        return false;
+      },
+    };
+
+    let result = applyRevokesToBatch(rows, options);
+    if (missing.size) {
+      for (const [groupJid, admins] of await this.groupAdmins([...missing])) groupAdmins.set(groupJid, admins);
+      result = applyRevokesToBatch(rows, options);
+    }
+
+    for (const row of result.rows) {
+      if (row?.status === 'DELETED') this.pendingRevokes.forget(row.key);
+    }
+    return { ...result, groupAdmins };
+  }
+
+  /** Applies history revokes whose message is not in their batch to the stored row, or keeps them until it is. */
+  private async applyStoredRevokes(revokes: Revoke[], admins: Map<string, Set<string>>): Promise<void> {
+    for (const revoke of revokes) {
+      try {
+        const target = await this.getMessageByFullKey(revoke.target as ExtendedIMessageKey);
+        if (!target) {
+          this.pendingRevokes.add(revoke);
+        } else if (target.status === 'DELETED' && (target.message as { deleted?: boolean })?.deleted === true) {
+          continue;
+        } else if (await this.authorizeRevoke(revoke, target.key as ExtendedIMessageKey, admins)) {
+          await this.wipeRevokedMessage(target);
+        } else {
+          this.logger.warn(
+            `Rejected history revoke of message ${revoke.target.id}: sender is not its author or an admin`,
+          );
+        }
+      } catch (error) {
+        this.logger.error({
+          localError: 'applyStoredRevokes',
+          keyId: revoke.target.id,
+          error: error?.message ?? error,
+        });
+      }
+    }
   }
 
   private prepareMessage(webMessage: proto.IWebMessageInfo): any {

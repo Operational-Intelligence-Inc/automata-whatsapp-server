@@ -28,3 +28,4 @@ import './parse-env.test';
 import './wa-web-version-resolver.test';
 import './public-instance.test';
 import './outbound-host.test';
+import './message-tombstone.test';

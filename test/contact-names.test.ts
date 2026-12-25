@@ -10,6 +10,8 @@ import {
   isPlaceholderContactName,
   isEmptyContactUpdate,
   pickContactName,
+  pickMessageContactName,
+  resolveContactName,
   shouldReplaceContactName,
 } from '../src/api/integrations/channel/whatsapp/contact-names';
 
@@ -139,5 +141,57 @@ describe('isEmptyContactUpdate', () => {
     assert.equal(isEmptyContactUpdate({ id: LID, notify: '~ Ana' }), false);
     assert.equal(isEmptyContactUpdate({ id: LID, username: 'ana.silva', notify: '~ Ana' }), false);
     assert.equal(isEmptyContactUpdate({ id: LID, imgUrl: 'changed' }), false);
+  });
+});
+
+describe('pickMessageContactName', () => {
+  const PN = '5511999999999@s.whatsapp.net';
+
+  it('takes the push name of a received 1:1 message', () => {
+    for (const remoteJid of [PN, LID]) {
+      assert.deepEqual(pickMessageContactName({ remoteJid, fromMe: false }, '~ Ana'), {
+        name: '~ Ana',
+        source: 'notify',
+      });
+    }
+  });
+
+  it('takes no name from a message we sent, or one whose direction is unknown', () => {
+    assert.equal(pickMessageContactName({ remoteJid: PN, fromMe: true }, 'Me'), undefined);
+    assert.equal(pickMessageContactName({ remoteJid: PN }, 'Me'), undefined);
+  });
+
+  it('never names a group, broadcast list or channel after a sender', () => {
+    for (const remoteJid of ['120363000000000000@g.us', '1700000000@broadcast', '120363000000000001@newsletter']) {
+      assert.equal(pickMessageContactName({ remoteJid, fromMe: false }, '~ Ana'), undefined);
+    }
+  });
+
+  it('takes no name when the push name is missing or a placeholder', () => {
+    assert.equal(pickMessageContactName({ remoteJid: PN, fromMe: false }, undefined), undefined);
+    assert.equal(pickMessageContactName({ remoteJid: PN, fromMe: false }, '5511999999999'), undefined);
+  });
+});
+
+describe('resolveContactName', () => {
+  const push = { name: '~ Ana', source: 'notify' } as const;
+
+  it('keeps a stored name when a message brings another push name or none', () => {
+    assert.equal(resolveContactName({ pushName: 'Ana Silva' }, push, LID), 'Ana Silva');
+    assert.equal(resolveContactName({ pushName: 'Ana Silva' }, undefined, LID), 'Ana Silva');
+  });
+
+  it('replaces an erased or digits-only name', () => {
+    assert.equal(resolveContactName({ pushName: '' }, push, LID), '~ Ana');
+    assert.equal(resolveContactName({ pushName: '123456789012345' }, push, LID), '~ Ana');
+  });
+
+  it('names a new contact by its push name, or its digits', () => {
+    assert.equal(resolveContactName(null, push, LID), '~ Ana');
+    assert.equal(resolveContactName(null, undefined, LID), '123456789012345');
+  });
+
+  it('reports no name for an existing row that has none', () => {
+    assert.equal(resolveContactName({ pushName: '' }, undefined, LID), undefined);
   });
 });

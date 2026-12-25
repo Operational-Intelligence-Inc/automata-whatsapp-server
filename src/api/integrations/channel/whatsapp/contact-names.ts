@@ -88,6 +88,33 @@ export function shouldReplaceContactName(
 }
 
 /**
+ * The name a message gives the contact of its chat: the sender's push name, and only for a received 1:1 message. Our own
+ * push name says nothing about the chat, and in a group, broadcast list or channel the sender is not the chat (Baileys
+ * names group members through `contacts.update`). `key.remoteJid` must be the JID the row is stored under.
+ */
+export function pickMessageContactName(
+  key: { remoteJid?: string | null; fromMe?: boolean | null },
+  pushName: string | null | undefined,
+): PickedContactName | undefined {
+  if (key.fromMe !== false || !key.remoteJid || /@(g\.us|broadcast|newsletter)$/.test(key.remoteJid)) return undefined;
+  return pickContactName({ id: key.remoteJid, notify: pushName });
+}
+
+/**
+ * The name a contact has once `incoming` is applied, as the contact webhooks report it. Undefined for an existing row
+ * with no name; a new row (`existing` null) falls back to the JID's digits.
+ */
+export function resolveContactName(
+  existing: { pushName?: string | null } | null | undefined,
+  incoming: PickedContactName | undefined,
+  jid: string,
+): string | undefined {
+  if (!existing) return incoming?.name ?? fallbackContactName(jid);
+  if (shouldReplaceContactName(existing.pushName, incoming, jid)) return incoming.name;
+  return existing.pushName || undefined;
+}
+
+/**
  * Collapses a batch to one name per JID, keeping the highest-precedence one (the later one on a tie), so a batch that
  * names a contact twice can't write both.
  */
