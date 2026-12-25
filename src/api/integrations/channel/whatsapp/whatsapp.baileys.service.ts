@@ -91,6 +91,7 @@ import ffmpegPath from '@ffmpeg-installer/ffmpeg';
 import { Boom } from '@hapi/boom';
 import { createId as cuid } from '@paralleldrive/cuid2';
 import { Instance, Message, Prisma } from '@prisma/client';
+import { chatType } from '@utils/chat-type';
 import { createJid } from '@utils/createJid';
 import { fetchLatestWaWebVersion } from '@utils/fetchLatestWaWebVersion';
 import { makeProxyAgent, makeSocketProxyOptions } from '@utils/makeProxyAgent';
@@ -2506,7 +2507,10 @@ export class BaileysStartupService extends ChannelStartupService {
             }
 
             if (!findMessage?.id) {
-              this.logger.warn('Skipping update because the original message was not found');
+              // Verbose: there is nothing to act on, and at WARN this was close to half of all log lines (see #130).
+              this.logger.verbose(
+                `Skipping update because the original message was not found (${chatType(key.remoteJid)} chat)`,
+              );
               return;
             }
             message.messageId = findMessage.id;

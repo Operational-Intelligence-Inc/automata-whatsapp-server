@@ -10,6 +10,10 @@
   * Shared group history no longer mixes up a phone number and a LID with the same digits (GHSA-jh5r-fcvq-7393).
 * Both of our Baileys patches are still needed and carried over unchanged: the typed push-name presence and the ten-year history request. A third is new: a status to more than 10 recipients goes out in batches under one message id, and 7.3.1 remembers only the recipients of the last batch, so it would refuse to resend the status to the others when it fails to decrypt on their phone.
 
+### Changed
+
+* **Updates for a message that is not stored no longer log a warning** (#130). They were about 135,000 lines a day, some 44% of all log lines, and counted toward the host's log rate limit. The line is now logged at `VERBOSE` and names the kind of chat (`@bot`, `@lid`, `@g.us`), never the chat itself.
+
 # 3.6.13 (2026-12-24)
 
 ### Fixed
