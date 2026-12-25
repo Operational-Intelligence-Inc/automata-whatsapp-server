@@ -184,6 +184,8 @@ import {
   fallbackContactName,
   isEmptyContactUpdate,
   PickedContactName,
+  pickMessageContactName,
+  resolveContactName,
   shouldReplaceContactName,
 } from './contact-names';
 import { fullGroupMetadata } from './group-metadata-update';
@@ -2300,25 +2302,31 @@ export class BaileysStartupService extends ChannelStartupService {
             pushName: messageRaw.pushName,
           });
 
+          const contactJid = received.key.remoteJid;
+
+          if (contactJid === 'status@broadcast') {
+            continue;
+          }
+
           const contact = await this.prismaRepository.contact.findFirst({
-            where: { remoteJid: received.key.remoteJid, instanceId: this.instanceId },
+            where: { remoteJid: contactJid, instanceId: this.instanceId },
           });
+
+          // Only a received 1:1 message names its chat, and only by the rule in contact-names.ts. Baileys' own
+          // contacts.update can't be relied on for this row: it is keyed by the LID, and this JID may be the phone one.
+          const contactName = pickMessageContactName(received.key, received.pushName);
 
           const contactRaw: {
             remoteJid: string;
-            pushName: string;
+            pushName?: string;
             profilePicUrl?: string;
             instanceId: string;
           } = {
-            remoteJid: received.key.remoteJid,
-            pushName: received.key.fromMe ? '' : received.key.fromMe == null ? '' : cleanContactName(received.pushName),
-            profilePicUrl: (await this.profilePicture(received.key.remoteJid)).profilePictureUrl,
+            remoteJid: contactJid,
+            pushName: resolveContactName(contact, contactName, contactJid),
+            profilePicUrl: (await this.profilePicture(contactJid)).profilePictureUrl,
             instanceId: this.instanceId,
           };
-
-          if (contactRaw.remoteJid === 'status@broadcast') {
-            continue;
-          }
 
           if (contactRaw.remoteJid.includes('@s.whatsapp') || contactRaw.remoteJid.includes('@lid')) {
             await saveOnWhatsappCache([
@@ -2341,25 +2349,20 @@ export class BaileysStartupService extends ChannelStartupService {
                 contactRaw,
               );
             }
-
-            if (this.configService.get<Database>('DATABASE').SAVE_DATA.CONTACTS)
-              await this.prismaRepository.contact.upsert({
-                where: { remoteJid_instanceId: { remoteJid: contactRaw.remoteJid, instanceId: contactRaw.instanceId } },
-                create: contactRaw,
-                update: contactRaw,
-              });
-
-            continue;
+          } else {
+            this.sendDataWebhook(Events.CONTACTS_UPSERT, contactRaw);
           }
 
-          this.sendDataWebhook(Events.CONTACTS_UPSERT, contactRaw);
-
-          if (this.configService.get<Database>('DATABASE').SAVE_DATA.CONTACTS)
+          if (this.configService.get<Database>('DATABASE').SAVE_DATA.CONTACTS) {
             await this.prismaRepository.contact.upsert({
-              where: { remoteJid_instanceId: { remoteJid: contactRaw.remoteJid, instanceId: contactRaw.instanceId } },
-              update: contactRaw,
-              create: contactRaw,
+              where: { remoteJid_instanceId: { remoteJid: contactJid, instanceId: this.instanceId } },
+              create: { ...contactRaw, pushName: contactRaw.pushName ?? fallbackContactName(contactJid) },
+              update: { profilePicUrl: contactRaw.profilePicUrl },
             });
+            if (contactName) {
+              await this.applyContactNames(new Map([[contactJid, contactName]]));
+            }
+          }
         }
       } catch (error) {
         this.logger.error(error);

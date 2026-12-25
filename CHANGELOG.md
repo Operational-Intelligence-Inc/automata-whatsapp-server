@@ -1,5 +1,9 @@
 # Unreleased
 
+### Fixed
+
+* **Messages no longer overwrite contact names** (#125). Every message rewrote the `Contact` row of its chat: sending one erased the name, a received one replaced an address-book name with the sender's push name, and a group was renamed after whoever spoke last. A received 1:1 message now names its contact only when the contact has no real name yet; sent and group messages never do. The `contacts.update` and `contacts.upsert` webhooks sent with a message carry the contact's resulting name.
+
 ### Changed
 
 * **A message deleted for everyone keeps no content** (#151). Its row stays as a tombstone, so readers can count deletions and show a placeholder: key (with `deleted: true`), message type, timestamp, sender and `status: DELETED`. Its `message` becomes `{"deleted": true}`, `contextInfo` is cleared, and its stored media (the S3 object and its `Media` row) is removed. Its HD photo or video copies are wiped with it, and stored edits of it lose the new text they carried. This applies to revokes received live, to revokes in history sync (including one that arrives before the message it deletes), and to `DELETE /chat/deleteMessageForEveryone` with `DATABASE_DELETE_MESSAGE=true`. The `messages.delete` webhook is unchanged.
@@ -7,6 +11,7 @@
 
 ### Upgrade notes
 
+* **Contact names already lost are not restored.** An erased name is filled in by the contact's next message or contact sync. An address-book name replaced by a push name, or a group row named after a member, keeps the wrong name until WhatsApp sends its real name again (a contact or history sync).
 * **Messages deleted before this release still hold their content.** `prisma/scripts/wipe-deleted-messages.postgresql.sql` applies the same wipe to them. It cannot be undone: take a backup first. Run it once after deploying, with the server running: it works in small committed batches and holds no long lock. It writes the S3 objects of the deleted messages' media to `deleted-media-objects.txt` for you to remove from the bucket. PostgreSQL only.
 
 # 3.6.11 (2026-12-22)
