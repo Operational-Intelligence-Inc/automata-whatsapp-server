@@ -3,6 +3,7 @@
 ### Fixed
 
 * **A scanned QR code no longer leads to another QR code** (#62). After a scan, WhatsApp closes the connection and the server reconnects with the credentials the scan created. The reconnect could read the stored credentials before those were saved, start unpaired and show a new QR code while the phone failed with "Couldn't log in". It now waits for the save, and saves no longer overlap, so an older one can't overwrite the new credentials. Failures to read or save credentials in the database are now logged.
+* **Status updates that name no chat are no longer lost** (#81). WhatsApp leaves the chat out of some receipts for messages the account sent. Their `messages.update` webhook had no `remoteJid`, their `MessageUpdate` row failed to save (`Argument remoteJid is missing`), and the rest of the batch was dropped with them. The chat now comes from the stored message, and an update that fails no longer stops the others in its batch.
 
 # 3.6.12 (2026-12-24)
 
