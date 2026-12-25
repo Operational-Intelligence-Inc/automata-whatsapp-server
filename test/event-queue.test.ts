@@ -7,6 +7,7 @@ import {
   EventMap,
   HISTORY_EVENT,
   HistoryPart,
+  splitSocketState,
 } from '../src/api/integrations/channel/whatsapp/baileys-event-queue';
 
 /** A Redis stream in memory, with the calls the queue makes. Survives the queue, as Redis survives a restart. */
@@ -264,5 +265,19 @@ describe('event queue: history batches over EVENT_QUEUE_MAX_ENTRY_BYTES (see #74
     await settle();
 
     assert.deepEqual(seen, [events]);
+  });
+});
+
+describe('splitSocketState', () => {
+  it('takes connection and credential events out of the batch, and leaves the rest to the queue', () => {
+    const events = { 'connection.update': { connection: 'close' }, 'creds.update': {}, 'messages.upsert': {}, call: [] };
+    const { socketState, queued } = splitSocketState(events);
+    assert.deepEqual(Object.keys(socketState), ['connection.update', 'creds.update']);
+    assert.deepEqual(Object.keys(queued), ['messages.upsert', 'call']);
+  });
+
+  it('queues nothing for a batch that is only socket state', () => {
+    assert.equal(splitSocketState({ 'connection.update': { qr: 'x' } }).queued, null);
+    assert.equal(splitSocketState({ 'messages.upsert': {} }).socketState, null);
   });
 });
