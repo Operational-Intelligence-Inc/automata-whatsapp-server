@@ -1,3 +1,9 @@
+# Unreleased
+
+### Fixed
+
+* **Deploys no longer report the old container as crashed.** The container ran the server through npm, which exits with a failure code when the platform stops it, so Railway sent a "Deploy Crashed!" email on every upgrade. Node now runs directly, and exits with code 0 on `SIGTERM` and `SIGINT`. The email can still come once when you deploy this version, because the container being replaced is the old one.
+
 # 3.6.14 (2026-12-25)
 
 ### Security
