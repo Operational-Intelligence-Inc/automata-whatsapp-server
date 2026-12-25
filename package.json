@@ -1,6 +1,6 @@
 {
   "name": "automata-whatsapp-server",
-  "version": "3.6.13",
+  "version": "3.6.14",
   "description": "Self-hosted WhatsApp REST API for Automata, based on Evolution API",
   "main": "./dist/main.js",
   "type": "commonjs",
