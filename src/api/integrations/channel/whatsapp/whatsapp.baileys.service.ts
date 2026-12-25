@@ -171,6 +171,7 @@ import sharp from 'sharp';
 import { PassThrough, Readable } from 'stream';
 import { v4 } from 'uuid';
 
+import { applyEach } from './apply-each';
 import { BaileysEventQueue, EventMap, HistoryPart, QueueItemContext } from './baileys-event-queue';
 import { BaileysMessageProcessor } from './baileysMessage.processor';
 import { chooseBrowserIdentity, CREDS_IDENTITY_KEY, DESKTOP_IDENTITY } from './browser.identity';
@@ -199,6 +200,7 @@ import {
   hasChat,
   idOnlyQuery,
   lastChatMessageQuery,
+  withStoredChat,
 } from './message-lookup';
 import {
   applyRevokesToBatch,
@@ -2394,9 +2396,11 @@ export class BaileysStartupService extends ChannelStartupService {
 
       const readChatToUpdate: Record<string, true> = {}; // {remoteJid: true}
 
-      for await (const { key, update } of args) {
+      const applyUpdate = async ({ key: receivedKey, update }: (typeof args)[number]) => {
+        let key = receivedKey;
+
         if (settings?.groupsIgnore && key.remoteJid?.includes('@g.us')) {
-          continue;
+          return;
         }
 
         const updateKey = `${this.instance.id}_${key.id}_${update.status}`;
@@ -2417,7 +2421,7 @@ export class BaileysStartupService extends ChannelStartupService {
           (!update.messageTimestamp && secondsSinceEpoch === cached)
         ) {
           this.logger.info(`Update Message duplicated ignored [avoid deadlock]: ${updateKey}`);
-          continue;
+          return;
         }
 
         if (update.messageTimestamp) {
@@ -2494,7 +2498,7 @@ export class BaileysStartupService extends ChannelStartupService {
             if (!findMessage?.id && !replayed && key.fromMe && configDatabaseData.NEW_MESSAGE) {
               if (this.pendingMessageUpdates.hold(searchId, { key, update })) {
                 this.logger.verbose(`Message ${searchId} is not stored yet. Holding its update until it is.`);
-                continue;
+                return;
               }
 
               // The row was stored while the lookup ran, so nothing will apply a held update. Look again.
@@ -2503,9 +2507,22 @@ export class BaileysStartupService extends ChannelStartupService {
 
             if (!findMessage?.id) {
               this.logger.warn('Skipping update because the original message was not found');
-              continue;
+              return;
             }
             message.messageId = findMessage.id;
+
+            if (!key.remoteJid) {
+              key = withStoredChat(key, findMessage.key);
+              message.remoteJid = key.remoteJid;
+
+              // The chat was unknown when the same checks ran above.
+              if (
+                key.remoteJid === 'status@broadcast' ||
+                (settings?.groupsIgnore && key.remoteJid?.includes('@g.us'))
+              ) {
+                return;
+              }
+            }
           }
 
           if (update.message === null && update.status === undefined) {
@@ -2522,7 +2539,7 @@ export class BaileysStartupService extends ChannelStartupService {
               );
             }
 
-            continue;
+            return;
           }
 
           if (findMessage && update.status !== undefined && status[update.status] !== findMessage.status) {
@@ -2573,7 +2590,15 @@ export class BaileysStartupService extends ChannelStartupService {
           // The chat's unread counter is recounted below (readChatToUpdate). It used to be forced to 0 here on ANY
           // status update in the chat, which reported chats as read that weren't (see #1).
         }
-      }
+      };
+
+      await applyEach(args, applyUpdate, (error) =>
+        this.logger.error({
+          localError: 'event handler messages.update',
+          error: error?.message ?? error,
+          stack: error?.stack,
+        }),
+      );
 
       await Promise.all(Object.keys(readChatToUpdate).map((remoteJid) => this.updateChatUnreadMessages(remoteJid)));
     },

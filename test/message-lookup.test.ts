@@ -9,6 +9,7 @@ import {
   hasChat,
   idOnlyQuery,
   lastChatMessageQuery,
+  withStoredChat,
 } from '../src/api/integrations/channel/whatsapp/message-lookup';
 
 /** Collapses whitespace so assertions don't depend on the template's indentation. */
@@ -125,5 +126,26 @@ describe('lastChatMessageQuery', () => {
 
   it('returns only the newest message, the same one every time', () => {
     assert.match(text(lastChatMessageQuery('inst-1', 'x@lid')), /ORDER BY "messageTimestamp" DESC, "id" DESC LIMIT 1$/);
+  });
+});
+
+describe('withStoredChat', () => {
+  const stored = { id: 'A1', fromMe: true, remoteJid: '111@lid' };
+
+  it('takes the chat of the stored message when the key names none', () => {
+    const key = { id: 'A1', fromMe: true, remoteJid: undefined, participant: undefined };
+    assert.deepEqual(withStoredChat(key, stored), { ...key, remoteJid: '111@lid' });
+    assert.equal(key.remoteJid, undefined);
+  });
+
+  it('keeps the chat the key names', () => {
+    const key = { id: 'A1', fromMe: true, remoteJid: '222@s.whatsapp.net' };
+    assert.equal(withStoredChat(key, stored), key);
+  });
+
+  it('leaves the key alone when there is no stored chat to take', () => {
+    const key = { id: 'A1', fromMe: true };
+    assert.equal(withStoredChat(key, undefined), key);
+    assert.equal(withStoredChat(key, { id: 'A1' }), key);
   });
 });

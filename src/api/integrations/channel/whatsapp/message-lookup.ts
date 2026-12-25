@@ -50,6 +50,15 @@ export function hasChat(key: MessageKeyLike): boolean {
 }
 
 /**
+ * The key with its chat filled in from the stored message when it names none. WhatsApp leaves the chat out of some
+ * receipts for messages this account sent, so Baileys emits their updates without a remoteJid (see #81). A chat the
+ * key does name is kept.
+ */
+export function withStoredChat<K extends MessageKeyLike>(key: K, stored?: MessageKeyLike | null): K {
+  return key.remoteJid || !stored?.remoteJid ? key : { ...key, remoteJid: stored.remoteJid };
+}
+
+/**
  * The exact full-key lookup. Its WHERE clause repeats the expressions of the unique index
  * "Message_instanceId_key_unique" ("instanceId", key->>'remoteJid', key->>'id', (key->>'fromMe')::boolean),
  * so it is an index lookup. Keep the expressions as they are or the index stops applying.
