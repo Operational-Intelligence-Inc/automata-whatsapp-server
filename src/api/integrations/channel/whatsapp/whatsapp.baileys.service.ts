@@ -188,6 +188,7 @@ import {
   resolveContactName,
   shouldReplaceContactName,
 } from './contact-names';
+import { CredsSaver } from './creds-saver';
 import { fullGroupMetadata } from './group-metadata-update';
 import { groupQueryFailureOf } from './group-query-error';
 import { insertUnlessStored } from './message-insert';
@@ -396,6 +397,11 @@ export class BaileysStartupService extends ChannelStartupService {
   private clientEventsUnsubscribe?: () => void;
   private clientCreation: Promise<WASocket> | null = null;
   private voiceCallsSocket?: Promise<{ disconnect: () => unknown }>;
+
+  /** Saves this instance's credentials; a new socket waits for it before it reads them back (see #62). */
+  private readonly credsSaver = new CredsSaver((error) =>
+    this.logger.error({ localError: 'creds.update', error: error?.message ?? error }),
+  );
 
   private reconnectAttempts = 0;
   /** Consecutive 440 (connectionReplaced) closes; reset like reconnectAttempts (see #56). */
@@ -1074,7 +1080,13 @@ export class BaileysStartupService extends ChannelStartupService {
     // other with 440 (conflict) forever.
     this.teardownClient();
 
+    const wasPaired = !!this.instance.authState?.state?.creds?.account;
+    // The credentials of a scan just accepted may still be on their way to the store (see #62).
+    await this.credsSaver.settled();
     this.instance.authState = await this.defineAuthState();
+    if (wasPaired && !this.instance.authState?.state?.creds?.account) {
+      this.logger.warn('The stored credentials are not paired, but the previous socket was: a new QR scan is needed');
+    }
 
     const session = this.configService.get<ConfigSessionPhone>('CONFIG_SESSION_PHONE');
 
@@ -2790,18 +2802,18 @@ export class BaileysStartupService extends ChannelStartupService {
         });
       }
 
+      // Before connection.update: a close in the same batch schedules a reconnect, which waits for this save (see #62).
+      if (events['creds.update']) {
+        ctx.step = 'creds.update';
+        const authState = this.instance.authState;
+        this.credsSaver.save(() => authState.saveCreds());
+      }
+
       if (events['connection.update']) {
         ctx.step = 'connection.update';
         // Not awaited, as before: it can wait on reconnect bookkeeping that must not hold the queue.
         this.connectionUpdate(events['connection.update'], generation).catch((error) =>
           this.logger.error({ localError: 'connection.update', error: error?.message ?? error }),
-        );
-      }
-
-      if (events['creds.update']) {
-        ctx.step = 'creds.update';
-        Promise.resolve(this.instance.authState.saveCreds()).catch((error) =>
-          this.logger.error({ localError: 'creds.update', error: error?.message ?? error }),
         );
       }
 

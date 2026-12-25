@@ -1,3 +1,9 @@
+# Unreleased
+
+### Fixed
+
+* **A scanned QR code no longer leads to another QR code** (#62). After a scan, WhatsApp closes the connection and the server reconnects with the credentials the scan created. The reconnect could read the stored credentials before those were saved, start unpaired and show a new QR code while the phone failed with "Couldn't log in". It now waits for the save, and saves no longer overlap, so an older one can't overwrite the new credentials. Failures to read or save credentials in the database are now logged.
+
 # 3.6.12 (2026-12-24)
 
 ### Fixed

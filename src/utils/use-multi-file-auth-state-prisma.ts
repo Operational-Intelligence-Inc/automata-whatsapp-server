@@ -16,11 +16,13 @@ const fixFileName = (file: string): string | undefined => {
   return replacedColon;
 };
 
+// Errors here are logged by code or name only: their messages can quote the credentials.
 export async function keyExists(sessionId: string): Promise<any> {
   try {
     const key = await prismaRepository.session.findUnique({ where: { sessionId: sessionId } });
     return !!key;
-  } catch {
+  } catch (error) {
+    logger.error(`Could not look up session ${sessionId}: ${error?.code ?? error?.name}`);
     return false;
   }
 }
@@ -39,7 +41,8 @@ export async function saveKey(sessionId: string, keyJson: any): Promise<any> {
       where: { sessionId: sessionId },
       data: { creds: JSON.stringify(keyJson) },
     });
-  } catch {
+  } catch (error) {
+    logger.error(`Could not save the credentials of session ${sessionId}: ${error?.code ?? error?.name}`);
     return null;
   }
 }
@@ -50,7 +53,8 @@ export async function getAuthKey(sessionId: string): Promise<any> {
     if (!register) return null;
     const auth = await prismaRepository.session.findUnique({ where: { sessionId: sessionId } });
     return JSON.parse(auth?.creds);
-  } catch {
+  } catch (error) {
+    logger.error(`Could not read the credentials of session ${sessionId}: ${error?.code ?? error?.name}`);
     return null;
   }
 }
