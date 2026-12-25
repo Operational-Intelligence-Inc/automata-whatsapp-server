@@ -91,6 +91,7 @@ import ffmpegPath from '@ffmpeg-installer/ffmpeg';
 import { Boom } from '@hapi/boom';
 import { createId as cuid } from '@paralleldrive/cuid2';
 import { Instance, Message, Prisma } from '@prisma/client';
+import { chatType } from '@utils/chat-type';
 import { createJid } from '@utils/createJid';
 import { fetchLatestWaWebVersion } from '@utils/fetchLatestWaWebVersion';
 import { makeProxyAgent, makeSocketProxyOptions } from '@utils/makeProxyAgent';
@@ -379,7 +380,8 @@ export class BaileysStartupService extends ChannelStartupService {
 
   private authStateProvider: AuthStateProvider;
   private readonly msgRetryCounterCache: CacheStore = new NodeCache();
-  private readonly userDevicesCache: CacheStore = new NodeCache({ stdTTL: 300000, useClones: false });
+  /** stdTTL is in seconds. One hour: Baileys' own default is 5 minutes, but each miss costs a device query (see #161). */
+  private readonly userDevicesCache: CacheStore = new NodeCache({ stdTTL: 60 * 60, useClones: false });
   private endSession = false;
   private logBaileys = this.configService.get<Log>('LOG').BAILEYS;
   private eventQueueInstance?: BaileysEventQueue;
@@ -2506,7 +2508,10 @@ export class BaileysStartupService extends ChannelStartupService {
             }
 
             if (!findMessage?.id) {
-              this.logger.warn('Skipping update because the original message was not found');
+              // Verbose: there is nothing to act on, and at WARN this was close to half of all log lines (see #130).
+              this.logger.verbose(
+                `Skipping update because the original message was not found (${chatType(key.remoteJid)} chat)`,
+              );
               return;
             }
             message.messageId = findMessage.id;
