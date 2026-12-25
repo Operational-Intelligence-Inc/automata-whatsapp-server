@@ -3,6 +3,7 @@
 ### Fixed
 
 * **Less memory held per connection** (#161). Three caches held far more than they needed. Each message secret Baileys caches (32 bytes, 1,024 per connection) could keep a 64 KB block of memory alive; it now has its own memory. The map between phone numbers and LIDs kept every contact seen for three days; it now holds up to 10,000 entries per connection and reads the rest from the session store. Device lists were kept for 3.5 days because a TTL in seconds was written as milliseconds; they now last one hour, so sending to a contact again after that costs a device query.
+* **Deploys no longer report the old container as crashed.** The container ran the server through npm, which exits with a failure code when the platform stops it, so Railway sent a "Deploy Crashed!" email on every upgrade. Node now runs directly, and exits with code 0 on `SIGTERM` and `SIGINT`. The email can still come once when you deploy this version, because the container being replaced is the old one.
 
 ### Changed
 
