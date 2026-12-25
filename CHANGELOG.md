@@ -1,3 +1,15 @@
+# 3.6.14 (2026-12-25)
+
+### Security
+
+* **Baileys upgraded from 7.3.0 to 7.3.1**, a security release. Stored sessions keep working without a new QR scan.
+  * A message is resent on a retry request only to someone it was sent to (GHSA-x2pr-g2wh-m7pq).
+  * Baileys' logs no longer contain the media key of history sync or account sync secrets (GHSA-pp2h-42hr-fw78). Treat logs kept from earlier versions as private.
+  * One part of the history sync can unpack to at most 256 MB (GHSA-9xf3-r85r-v86j, GHSA-mxpf-29q3-gxf6).
+  * A crafted video can no longer make `ffmpeg` read another file while Baileys creates its thumbnail (GHSA-7jgx-6q7c-cxq7).
+  * Shared group history no longer mixes up a phone number and a LID with the same digits (GHSA-jh5r-fcvq-7393).
+* Both of our Baileys patches are still needed and carried over unchanged: the typed push-name presence and the ten-year history request. A third is new: a status to more than 10 recipients goes out in batches under one message id, and 7.3.1 remembers only the recipients of the last batch, so it would refuse to resend the status to the others when it fails to decrypt on their phone.
+
 # 3.6.13 (2026-12-24)
 
 ### Fixed

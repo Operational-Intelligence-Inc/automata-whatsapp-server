@@ -1,5 +1,21 @@
+diff --git a/node_modules/baileys/lib/Socket/messages-send.js b/node_modules/baileys/lib/Socket/messages-send.js
+index 194e5a3..bdd6dac 100644
+--- a/node_modules/baileys/lib/Socket/messages-send.js
++++ b/node_modules/baileys/lib/Socket/messages-send.js
+@@ -1575,7 +1575,10 @@ export const makeMessagesSocket = (config, pendingMessageAcks = new Map(), newsl
+                 messageRetryManager.addRecentMessage(destinationJid, msgId, message, { groupStatus: isGroupStatusSend });
+             }
+             if (sentMessageRecipients && !participant && recipientUsersForRetry) {
+-                const users = recipientUsersForRetry;
++                // Evolution fork: a status goes out in batches that share one message id. Add to the recipients recorded
++                // for the id, or only the last batch could get the status again on a retry request.
++                const earlier = sentMessageRecipients.get(`${destinationJid}\u0000${msgId}`);
++                const users = earlier ? new Set([...earlier, ...recipientUsersForRetry]) : recipientUsersForRetry;
+                 const last = lastRecipients.get(destinationJid);
+                 const isSame = last?.size === users.size && [...users].every(user => last.has(user));
+                 const shared = isSame ? last : users;
 diff --git a/node_modules/baileys/lib/Socket/socket.js b/node_modules/baileys/lib/Socket/socket.js
-index 67bcd87..cb2e563 100644
+index f1155e9..e7508f4 100644
 --- a/node_modules/baileys/lib/Socket/socket.js
 +++ b/node_modules/baileys/lib/Socket/socket.js
 @@ -20,7 +20,7 @@ import { executeWMexQuery } from './mex.js';
@@ -11,7 +27,7 @@ index 67bcd87..cb2e563 100644
      const publicWAMBuffer = new BinaryInfo();
      let serverTimeOffsetMs = 0;
      const uqTagId = generateMdTagPrefix();
-@@ -1437,7 +1437,9 @@ export const makeSocket = (config) => {
+@@ -1438,7 +1438,9 @@ export const makeSocket = (config) => {
              logger.debug({ name }, 'updated pushName');
              sendNode({
                  tag: 'presence',
