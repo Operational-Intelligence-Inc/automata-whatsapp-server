@@ -7,7 +7,6 @@ import { StorageRouter } from '@api/integrations/storage/storage.router';
 import { waMonitor } from '@api/server.module';
 import { configService, Database, Facebook } from '@config/env.config';
 import { fetchLatestWaWebVersion } from '@utils/fetchLatestWaWebVersion';
-import { processMemoryMetrics } from '@utils/process-memory-metrics';
 import { NextFunction, Request, Response, Router } from 'express';
 import fs from 'fs';
 
@@ -123,8 +122,6 @@ if (metricsConfig.ENABLED) {
         clientName,
       )}",serverUrl="${escapeLabel(serverUrl)}"} 1`,
     );
-
-    lines.push(...processMemoryMetrics());
 
     const instances = (waMonitor && waMonitor.waInstances) || {};
     const instanceEntries = Object.entries(instances);

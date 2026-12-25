@@ -6,7 +6,7 @@
 
 ### Added
 
-* **`/metrics` reports the process's memory** (#161): RSS, V8 heap size, use and limit, external memory and buffers. The endpoint is still off unless `PROMETHEUS_METRICS=true`.
+* **The server logs its memory every 5 minutes** (#161), at `INFO` level: RSS, V8 heap use, size and limit, external memory and buffers.
 
 # 3.6.13 (2026-12-24)
 
