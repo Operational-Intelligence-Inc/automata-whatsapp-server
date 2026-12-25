@@ -37,6 +37,30 @@ export const PERSISTED_EVENTS = [
   'labels.edit',
 ] as const;
 
+/**
+ * Events about the socket's own state, handled as they arrive instead of behind queued data: a `close` or a QR code
+ * that waits for a history import leaves the instance reading 'open' on a dead socket.
+ */
+const SOCKET_STATE_EVENTS = new Set<string>(['connection.update', 'creds.update']);
+
+/** Splits a batch into its socket-state events and the events to queue; a side with nothing in it is null. */
+export function splitSocketState(events: EventMap): { socketState: EventMap | null; queued: EventMap | null } {
+  let socketState: EventMap | null = null;
+  let queued: EventMap | null = null;
+
+  for (const key of Object.keys(events)) {
+    if (SOCKET_STATE_EVENTS.has(key)) {
+      socketState ??= {};
+      socketState[key] = events[key];
+    } else {
+      queued ??= {};
+      queued[key] = events[key];
+    }
+  }
+
+  return { socketState, queued };
+}
+
 const PERSISTED_EVENT_SET = new Set<string>(PERSISTED_EVENTS);
 
 export const HISTORY_EVENT = 'messaging-history.set';
