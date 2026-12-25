@@ -27,6 +27,22 @@ index 32ee4c3..075f173 100644
                  if (cached && typeof cached === 'string') {
                      if (!addResolvedPair(pn, decoded, cached)) {
                          this.logger.warn(`Invalid entry for ${pn} (pair not resolved)`);
+diff --git a/node_modules/baileys/lib/Socket/messages-send.js b/node_modules/baileys/lib/Socket/messages-send.js
+index 194e5a3..bdd6dac 100644
+--- a/node_modules/baileys/lib/Socket/messages-send.js
++++ b/node_modules/baileys/lib/Socket/messages-send.js
+@@ -1575,7 +1575,10 @@ export const makeMessagesSocket = (config, pendingMessageAcks = new Map(), newsl
+                 messageRetryManager.addRecentMessage(destinationJid, msgId, message, { groupStatus: isGroupStatusSend });
+             }
+             if (sentMessageRecipients && !participant && recipientUsersForRetry) {
+-                const users = recipientUsersForRetry;
++                // Evolution fork: a status goes out in batches that share one message id. Add to the recipients recorded
++                // for the id, or only the last batch could get the status again on a retry request.
++                const earlier = sentMessageRecipients.get(`${destinationJid}\u0000${msgId}`);
++                const users = earlier ? new Set([...earlier, ...recipientUsersForRetry]) : recipientUsersForRetry;
+                 const last = lastRecipients.get(destinationJid);
+                 const isSame = last?.size === users.size && [...users].every(user => last.has(user));
+                 const shared = isSame ? last : users;
 diff --git a/node_modules/baileys/lib/Socket/socket.js b/node_modules/baileys/lib/Socket/socket.js
 index f1155e9..e7508f4 100644
 --- a/node_modules/baileys/lib/Socket/socket.js

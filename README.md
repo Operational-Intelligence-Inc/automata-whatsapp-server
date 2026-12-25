@@ -98,9 +98,10 @@ curl -X POST http://localhost:8080/instance/create \
 - **A global API key is required.** The server refuses to start when
   `AUTHENTICATION_API_KEY` is empty or one of the example keys published in
   Evolution's docs.
-- **Baileys 7.3.0**, with two patches: a full history sync asks the phone for
-  up to ten years instead of one, and a linked session no longer marks the
-  account online, which muted notifications on the phone.
+- **Baileys 7.3.1**, with three patches: a full history sync asks the phone for
+  up to ten years instead of one, a linked session no longer marks the
+  account online, which muted notifications on the phone, and every recipient
+  of a status can ask for it again when it fails to decrypt.
 - **Restarts and reconnects:**
   - Baileys events are queued per instance in Redis before they are
     processed, so a restart replays what was not processed yet. This needs
