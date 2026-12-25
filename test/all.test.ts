@@ -32,3 +32,7 @@ import './message-tombstone.test';
 import './creds-saver.test';
 import './apply-each.test';
 import './picture-lookups.test';
+import './baileys-memory.test';
+import './memory-log.test';
+import './baileys-status-retry-recipients.test';
+import './chat-type.test';

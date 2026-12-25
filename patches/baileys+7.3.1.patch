@@ -1,0 +1,101 @@
+diff --git a/node_modules/baileys/lib/Signal/lid-mapping.js b/node_modules/baileys/lib/Signal/lid-mapping.js
+index 32ee4c3..075f173 100644
+--- a/node_modules/baileys/lib/Signal/lid-mapping.js
++++ b/node_modules/baileys/lib/Signal/lid-mapping.js
+@@ -5,8 +5,12 @@ const isPn = (jid) => isPnUser(jid) || isHostedPnUser(jid);
+ export class LIDMappingStore {
+     constructor(keys, logger, pnToLIDFunc) {
+         this.mappingCache = new LRUCache({
+-            ttl: 3 * 24 * 60 * 60 * 1000, // 7 days
+-            ttlAutopurge: true,
++            ttl: 3 * 24 * 60 * 60 * 1000, // 3 days
++            // Automata fork: bounded, and no timer per entry (see #161). Every contact seen used to stay in memory for
++            // three days. An evicted mapping is read back from the key store. maxSize rather than max: max allocates
++            // its arrays up front, for every socket.
++            maxSize: 10000,
++            sizeCalculation: () => 1,
+             updateAgeOnGet: true
+         });
+         this.inflightLIDLookups = new Map();
+@@ -191,7 +195,8 @@ export class LIDMappingStore {
+                 }
+             }
+             for (const { pn, pnUser, decoded } of pending) {
+-                const cached = this.mappingCache.get(`pn:${pnUser}`);
++                // Automata fork: a batch larger than the bounded cache evicts its own first entries.
++                const cached = this.mappingCache.get(`pn:${pnUser}`) ?? stored[pnUser];
+                 if (cached && typeof cached === 'string') {
+                     if (!addResolvedPair(pn, decoded, cached)) {
+                         this.logger.warn(`Invalid entry for ${pn} (pair not resolved)`);
+diff --git a/node_modules/baileys/lib/Socket/messages-send.js b/node_modules/baileys/lib/Socket/messages-send.js
+index 194e5a3..bdd6dac 100644
+--- a/node_modules/baileys/lib/Socket/messages-send.js
++++ b/node_modules/baileys/lib/Socket/messages-send.js
+@@ -1575,7 +1575,10 @@ export const makeMessagesSocket = (config, pendingMessageAcks = new Map(), newsl
+                 messageRetryManager.addRecentMessage(destinationJid, msgId, message, { groupStatus: isGroupStatusSend });
+             }
+             if (sentMessageRecipients && !participant && recipientUsersForRetry) {
+-                const users = recipientUsersForRetry;
++                // Evolution fork: a status goes out in batches that share one message id. Add to the recipients recorded
++                // for the id, or only the last batch could get the status again on a retry request.
++                const earlier = sentMessageRecipients.get(`${destinationJid}\u0000${msgId}`);
++                const users = earlier ? new Set([...earlier, ...recipientUsersForRetry]) : recipientUsersForRetry;
+                 const last = lastRecipients.get(destinationJid);
+                 const isSame = last?.size === users.size && [...users].every(user => last.has(user));
+                 const shared = isSame ? last : users;
+diff --git a/node_modules/baileys/lib/Socket/socket.js b/node_modules/baileys/lib/Socket/socket.js
+index f1155e9..e7508f4 100644
+--- a/node_modules/baileys/lib/Socket/socket.js
++++ b/node_modules/baileys/lib/Socket/socket.js
+@@ -20,7 +20,7 @@ import { executeWMexQuery } from './mex.js';
+  * - query phone connection
+  */
+ export const makeSocket = (config) => {
+-    const { waWebSocketUrl, connectTimeoutMs, logger, keepAliveIntervalMs, browser, auth: authState, printQRInTerminal, defaultQueryTimeoutMs, transactionOpts, qrTimeout, makeSignalRepository } = config;
++    const { waWebSocketUrl, connectTimeoutMs, logger, keepAliveIntervalMs, browser, auth: authState, printQRInTerminal, defaultQueryTimeoutMs, transactionOpts, qrTimeout, makeSignalRepository, markOnlineOnConnect } = config;
+     const publicWAMBuffer = new BinaryInfo();
+     let serverTimeOffsetMs = 0;
+     const uqTagId = generateMdTagPrefix();
+@@ -1438,7 +1438,9 @@ export const makeSocket = (config) => {
+             logger.debug({ name }, 'updated pushName');
+             sendNode({
+                 tag: 'presence',
+-                attrs: { name }
++                // Evolution fork: type the presence. Untyped, it still means "available", so a new push name (as on a
++                // fresh pairing) marked the session online despite markOnlineOnConnect: false and muted phone notifications.
++                attrs: { name, type: markOnlineOnConnect ? 'available' : 'unavailable' }
+             }).catch(err => {
+                 logger.warn({ trace: err.stack }, 'error in sending presence update on name change');
+             });
+diff --git a/node_modules/baileys/lib/Utils/message-secret-store.js b/node_modules/baileys/lib/Utils/message-secret-store.js
+index a42a836..d9fa536 100644
+--- a/node_modules/baileys/lib/Utils/message-secret-store.js
++++ b/node_modules/baileys/lib/Utils/message-secret-store.js
+@@ -125,7 +125,11 @@ export class MessageSecretStore {
+                 return;
+             const existing = this.recent.get(id) ?? this.pending.get(id) ?? this.inFlight.get(id);
+             const sameSecret = !!existing && Buffer.from(existing.secret).equals(secret);
+-            const record = { secret: Buffer.from(secret) };
++            // Automata fork: Buffer.alloc never uses Node's shared pool (see #161). Buffer.from does, so each cached
++            // 32-byte secret could keep a whole pool block (64 KB on Node 24) in memory.
++            const ownSecret = Buffer.alloc(secret.length);
++            ownSecret.set(secret);
++            const record = { secret: ownSecret };
+             // a later pass of the same message may add the send time or expiry the first one lacked
+             const ts = timestampS || (sameSecret ? existing.timestampS : undefined);
+             if (ts)
+diff --git a/node_modules/baileys/lib/Utils/validate-connection.js b/node_modules/baileys/lib/Utils/validate-connection.js
+index 57f97a0..a7d76df 100644
+--- a/node_modules/baileys/lib/Utils/validate-connection.js
++++ b/node_modules/baileys/lib/Utils/validate-connection.js
+@@ -86,6 +86,10 @@ export const generateRegistrationNode = ({ registrationId, signedPreKey, signedI
+         platformType: getPlatformType(config.browser[1]),
+         requireFullSync: config.syncFullHistory,
+         historySyncConfig: {
++            // Evolution fork: ask for up to ten years and 10 GB when full history is requested. Unset, the phone
++            // sends about one year to linked devices (see PR #65).
++            fullSyncDaysLimit: config.syncFullHistory ? 3650 : undefined,
++            fullSyncSizeMbLimit: config.syncFullHistory ? 10240 : undefined,
+             storageQuotaMb: 10240,
+             inlineInitialPayloadInE2EeMsg: true,
+             recentSyncDaysLimit: undefined,

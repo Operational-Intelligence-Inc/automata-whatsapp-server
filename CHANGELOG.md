@@ -1,3 +1,29 @@
+# Unreleased
+
+### Fixed
+
+* **Less memory held per connection** (#161). Three caches held far more than they needed. Each message secret Baileys caches (32 bytes, 1,024 per connection) could keep a 64 KB block of memory alive; it now has its own memory. The map between phone numbers and LIDs kept every contact seen for three days; it now holds up to 10,000 entries per connection and reads the rest from the session store. Device lists were kept for 3.5 days because a TTL in seconds was written as milliseconds; they now last one hour, so sending to a contact again after that costs a device query.
+
+### Added
+
+* **The server logs its memory every 5 minutes** (#161), at `INFO` level: RSS, V8 heap use, size and limit, external memory and buffers.
+
+# 3.6.14 (2026-12-25)
+
+### Security
+
+* **Baileys upgraded from 7.3.0 to 7.3.1**, a security release. Stored sessions keep working without a new QR scan.
+  * A message is resent on a retry request only to someone it was sent to (GHSA-x2pr-g2wh-m7pq).
+  * Baileys' logs no longer contain the media key of history sync or account sync secrets (GHSA-pp2h-42hr-fw78). Treat logs kept from earlier versions as private.
+  * One part of the history sync can unpack to at most 256 MB (GHSA-9xf3-r85r-v86j, GHSA-mxpf-29q3-gxf6).
+  * A crafted video can no longer make `ffmpeg` read another file while Baileys creates its thumbnail (GHSA-7jgx-6q7c-cxq7).
+  * Shared group history no longer mixes up a phone number and a LID with the same digits (GHSA-jh5r-fcvq-7393).
+* Both of our Baileys patches are still needed and carried over unchanged: the typed push-name presence and the ten-year history request. A third is new: a status to more than 10 recipients goes out in batches under one message id, and 7.3.1 remembers only the recipients of the last batch, so it would refuse to resend the status to the others when it fails to decrypt on their phone.
+
+### Changed
+
+* **Updates for a message that is not stored no longer log a warning** (#130). They were about 135,000 lines a day, some 44% of all log lines, and counted toward the host's log rate limit. The line is now logged at `VERBOSE` and names the kind of chat (`@bot`, `@lid`, `@g.us`), never the chat itself.
+
 # 3.6.13 (2026-12-24)
 
 ### Fixed
