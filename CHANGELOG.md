@@ -4,8 +4,13 @@
 
 * **Less memory held per connection** (#161). Three caches held far more than they needed. Each message secret Baileys caches (32 bytes, 1,024 per connection) could keep a 64 KB block of memory alive; it now has its own memory. The map between phone numbers and LIDs kept every contact seen for three days; it now holds up to 10,000 entries per connection and reads the rest from the session store. Device lists were kept for 3.5 days because a TTL in seconds was written as milliseconds; they now last one hour, so sending to a contact again after that costs a device query.
 
+### Changed
+
+* **History import writes each received message once** (#63). Received messages were stored as unread, and nearly all of them were then rewritten as read to match WhatsApp's own unread count. They are now stored with the right status straight away. The result is the same.
+
 ### Added
 
+* **`DATABASE_SAVE_DATA_UNREAD=false` turns off read tracking for received messages** (#63). Every read receipt rewrites a `Message` row, and if an index contains `status`, every index on the table too. With tracking off, received messages are stored without a status unless WhatsApp already marked them read, and `Chat.unreadMessages` (`unreadCount` in `findChats`) is no longer updated. Webhooks, `MessageUpdate` rows and the status of sent messages do not change. It is on by default.
 * **The server logs its memory every 5 minutes** (#161), at `INFO` level: RSS, V8 heap use, size and limit, external memory and buffers.
 
 # 3.6.14 (2026-12-25)

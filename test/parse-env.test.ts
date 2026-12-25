@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { nonNegativeInteger, positiveInteger } from '../src/config/parse-env';
+import { nonNegativeInteger, onUnlessFalse, positiveInteger } from '../src/config/parse-env';
 
 describe('nonNegativeInteger (CACHE_LOCAL_TTL, #2910)', () => {
   it('keeps 0, which means no expiry for the local cache', () => {
@@ -32,5 +32,15 @@ describe('positiveInteger (SERVER_KEEPALIVE_TIMEOUT, upstream #2813)', () => {
     assert.equal(positiveInteger(undefined, 95000), 95000);
     assert.equal(positiveInteger('-5', 95000), 95000);
     assert.equal(positiveInteger('95s', 95000), 95000);
+  });
+});
+
+describe('onUnlessFalse (DATABASE_SAVE_DATA_UNREAD, #63)', () => {
+  it('is on when unset, empty or anything but false', () => {
+    for (const value of [undefined, '', 'true', '1', 'no']) assert.equal(onUnlessFalse(value), true);
+  });
+
+  it('is off for false in any case, trimmed', () => {
+    for (const value of ['false', 'FALSE', ' False ']) assert.equal(onUnlessFalse(value), false);
   });
 });

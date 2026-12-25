@@ -7,7 +7,7 @@ import { parsePurgeFlag } from '@utils/onWhatsappCachePurge';
 import { isBooleanString } from 'class-validator';
 import dotenv from 'dotenv';
 
-import { nonNegativeInteger, positiveInteger } from './parse-env';
+import { nonNegativeInteger, onUnlessFalse, positiveInteger } from './parse-env';
 
 dotenv.config();
 
@@ -98,6 +98,8 @@ export type SaveData = {
   CONTACTS: boolean;
   CHATS: boolean;
   LABELS: boolean;
+  /** Read state of received messages and unread counters. On unless set to 'false' (see #63). */
+  UNREAD: boolean;
   IS_ON_WHATSAPP: boolean;
   IS_ON_WHATSAPP_DAYS: number;
   IS_ON_WHATSAPP_PURGE: boolean;
@@ -563,6 +565,7 @@ export class ConfigService {
           CHATS: process.env?.DATABASE_SAVE_DATA_CHATS === 'true',
           HISTORIC: process.env?.DATABASE_SAVE_DATA_HISTORIC === 'true',
           LABELS: process.env?.DATABASE_SAVE_DATA_LABELS === 'true',
+          UNREAD: onUnlessFalse(process.env?.DATABASE_SAVE_DATA_UNREAD),
           IS_ON_WHATSAPP: process.env?.DATABASE_SAVE_IS_ON_WHATSAPP === 'true',
           IS_ON_WHATSAPP_DAYS: Number.parseInt(process.env?.DATABASE_SAVE_IS_ON_WHATSAPP_DAYS ?? '7'),
           IS_ON_WHATSAPP_PURGE: parsePurgeFlag(process.env?.DATABASE_SAVE_IS_ON_WHATSAPP_PURGE),
