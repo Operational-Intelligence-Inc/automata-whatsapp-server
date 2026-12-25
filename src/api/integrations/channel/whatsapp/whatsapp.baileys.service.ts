@@ -379,7 +379,8 @@ export class BaileysStartupService extends ChannelStartupService {
 
   private authStateProvider: AuthStateProvider;
   private readonly msgRetryCounterCache: CacheStore = new NodeCache();
-  private readonly userDevicesCache: CacheStore = new NodeCache({ stdTTL: 300000, useClones: false });
+  /** stdTTL is in seconds. One hour: Baileys' own default is 5 minutes, but each miss costs a device query (see #161). */
+  private readonly userDevicesCache: CacheStore = new NodeCache({ stdTTL: 60 * 60, useClones: false });
   private endSession = false;
   private logBaileys = this.configService.get<Log>('LOG').BAILEYS;
   private eventQueueInstance?: BaileysEventQueue;

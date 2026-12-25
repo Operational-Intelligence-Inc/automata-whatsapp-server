@@ -22,6 +22,7 @@ import { onUnexpectedError } from '@config/error.config';
 import { Logger } from '@config/logger.config';
 import { ROOT_DIR } from '@config/path.config';
 import * as Sentry from '@sentry/node';
+import { startMemoryLog } from '@utils/memoryLog';
 import { startOnWhatsappCachePurge } from '@utils/onWhatsappCachePurge';
 import { ServerUP } from '@utils/server-up';
 import axios from 'axios';
@@ -175,6 +176,8 @@ async function bootstrap() {
   initWA().catch((error) => {
     logger.error('Error loading instances: ' + error);
   });
+
+  startMemoryLog(new Logger('Memory'));
 
   // Deletes "IsOnWhatsapp" rows the cache no longer reads (see #99).
   const saveData = configService.get<Database>('DATABASE').SAVE_DATA;
