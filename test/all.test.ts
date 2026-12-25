@@ -35,4 +35,5 @@ import './baileys-memory.test';
 import './memory-log.test';
 import './baileys-status-retry-recipients.test';
 import './chat-type.test';
+import './unread-tracking.test';
 import './exit-on-signal.test';

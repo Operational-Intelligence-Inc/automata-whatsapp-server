@@ -220,6 +220,7 @@ import { pairingRefusalOf } from './pairing-refusal';
 import { PendingMessageUpdates } from './pending-message-updates';
 import { decideOnClose, nextConflictCount, reconnectDelayMs, STABLE_CONNECTION_MS } from './reconnect.policy';
 import { isAnimatedSticker, isAnimatedWebp } from './sticker-animation';
+import { markReadBeforeInsert, withoutUnreadStatus } from './unread-tracking';
 import { unwrapEphemeral } from './unwrap-ephemeral';
 import { useVoiceCallsBaileys } from './voiceCalls/useVoiceCallsBaileys';
 
@@ -444,6 +445,11 @@ export class BaileysStartupService extends ChannelStartupService {
 
   public get connectionStatus() {
     return this.stateConnection;
+  }
+
+  /** DATABASE_SAVE_DATA_UNREAD: keep the read state of received messages and the chats' unread counters (see #63). */
+  private get tracksUnread(): boolean {
+    return this.configService.get<Database>('DATABASE').SAVE_DATA.UNREAD;
   }
 
   /**
@@ -1526,8 +1532,7 @@ export class BaileysStartupService extends ChannelStartupService {
       this.sendDataWebhook(Events.CHATS_UPSERT, chatsToInsert);
 
       if (chatsToInsert.length > 0) {
-        if (this.configService.get<Database>('DATABASE').SAVE_DATA.CHATS)
-          await this.prismaRepository.chat.createMany({ data: chatsToInsert, skipDuplicates: true });
+        if (this.configService.get<Database>('DATABASE').SAVE_DATA.CHATS) await this.createChats(chatsToInsert);
       }
     },
 
@@ -1816,7 +1821,7 @@ export class BaileysStartupService extends ChannelStartupService {
         this.sendDataWebhook(Events.CHATS_SET, chatsRaw);
 
         if (this.configService.get<Database>('DATABASE').SAVE_DATA.HISTORIC) {
-          await this.prismaRepository.chat.createMany({ data: chatsRaw, skipDuplicates: true });
+          await this.createChats(chatsRaw);
           await this.refreshChatStates(knownChats);
         }
 
@@ -1886,7 +1891,12 @@ export class BaileysStartupService extends ChannelStartupService {
         if (this.configService.get<Database>('DATABASE').SAVE_DATA.HISTORIC) {
           // Deleted messages are stored as tombstones, never with their content (see #151).
           const revoked = await this.applyHistoryRevokes(messagesRaw);
-          const stored = await this.insertHistoryMessages(revoked.rows);
+          const unreadTargets = this.tracksUnread
+            ? await this.historyUnreadTargets(historyUnreadCounts, messagesRaw)
+            : undefined;
+          const stored = await this.insertHistoryMessages(
+            unreadTargets ? markReadBeforeInsert(revoked.rows, unreadTargets) : revoked.rows.map(withoutUnreadStatus),
+          );
           this.logger.info(
             `history batch stored: type=${syncType} inserted=${stored.inserted} failed=${stored.failed}` +
               ` skippedKnown=${skipped.known} skippedIncomplete=${skipped.incomplete} skippedOutOfRange=${skipped.outOfRange}` +
@@ -1900,7 +1910,8 @@ export class BaileysStartupService extends ChannelStartupService {
           for (const id of stored.failedIds) {
             messagesRepository?.delete(id);
           }
-          await this.applyWhatsAppUnreadCounts(await this.historyUnreadTargets(historyUnreadCounts, messagesRaw));
+          // Still needed after markReadBeforeInsert: messages stored earlier can fall beyond the newest N now.
+          await this.applyWhatsAppUnreadCounts(unreadTargets);
         }
 
         if (
@@ -2184,30 +2195,32 @@ export class BaileysStartupService extends ChannelStartupService {
           if (this.configService.get<Database>('DATABASE').SAVE_DATA.NEW_MESSAGE) {
             // eslint-disable-next-line @typescript-eslint/no-unused-vars
             const { pollUpdates, ...messageData } = messageRaw;
-            const { message: msg, created } = await this.createMessageOnce(messageData);
+            const { message: msg, created } = await this.createMessageOnce(this.storableRow(messageData));
 
-            const { remoteJid } = received.key;
-            const timestamp = msg.messageTimestamp;
-            const fromMe = received.key.fromMe.toString();
-            const messageKey = `${remoteJid}_${timestamp}_${fromMe}`;
+            if (this.tracksUnread) {
+              const { remoteJid } = received.key;
+              const timestamp = msg.messageTimestamp;
+              const fromMe = received.key.fromMe.toString();
+              const messageKey = `${remoteJid}_${timestamp}_${fromMe}`;
 
-            const cachedTimestamp = await this.baileysCache.get(messageKey);
+              const cachedTimestamp = await this.baileysCache.get(messageKey);
 
-            if (!cachedTimestamp) {
-              if (!received.key.fromMe) {
-                if (msg.status === status[3]) {
-                  await this.updateChatUnreadMessages(remoteJid);
-                } else if (msg.status === status[4]) {
+              if (!cachedTimestamp) {
+                if (!received.key.fromMe) {
+                  if (msg.status === status[3]) {
+                    await this.updateChatUnreadMessages(remoteJid);
+                  } else if (msg.status === status[4]) {
+                    await this.updateMessagesReadedByTimestamp(remoteJid, timestamp);
+                  }
+                } else {
+                  // is send message by me
                   await this.updateMessagesReadedByTimestamp(remoteJid, timestamp);
                 }
-              } else {
-                // is send message by me
-                await this.updateMessagesReadedByTimestamp(remoteJid, timestamp);
-              }
 
-              await this.baileysCache.set(messageKey, true, this.MESSAGE_CACHE_TTL_SECONDS);
-            } else {
-              this.logger.info('Ignoring duplicate read message update to avoid deadlock');
+                await this.baileysCache.set(messageKey, true, this.MESSAGE_CACHE_TTL_SECONDS);
+              } else {
+                this.logger.info('Ignoring duplicate read message update to avoid deadlock');
+              }
             }
 
             // A duplicate (already stored, e.g. by history sync) keeps its stored media.
@@ -2254,7 +2267,10 @@ export class BaileysStartupService extends ChannelStartupService {
 
                     messageRaw.message.mediaUrl = mediaUrl;
 
-                    await this.prismaRepository.message.update({ where: { id: msg.id }, data: messageRaw });
+                    await this.prismaRepository.message.update({
+                      where: { id: msg.id },
+                      data: this.storableRow(messageRaw),
+                    });
                   }
                 } catch (error) {
                   this.logger.error(['Error on upload file to minio', error?.message, error?.stack]);
@@ -2548,7 +2564,7 @@ export class BaileysStartupService extends ChannelStartupService {
           }
 
           if (findMessage && update.status !== undefined && status[update.status] !== findMessage.status) {
-            if (!key.fromMe && key.remoteJid) {
+            if (!key.fromMe && key.remoteJid && this.tracksUnread) {
               readChatToUpdate[key.remoteJid] = true;
 
               const { remoteJid } = key;
@@ -2872,6 +2888,8 @@ export class BaileysStartupService extends ChannelStartupService {
 
     if (events['message-receipt.update']) {
       await step('message-receipt.update', async () => {
+        if (!this.tracksUnread) return;
+
         const payload = events['message-receipt.update'] as MessageUserReceiptUpdate[];
         const remotesJidMap: Record<string, number> = {};
 
@@ -6075,7 +6093,7 @@ export class BaileysStartupService extends ChannelStartupService {
   }
 
   private async updateMessagesReadedByTimestamp(remoteJid: string, timestamp?: number): Promise<number> {
-    if (timestamp === undefined || timestamp === null) return 0;
+    if (!this.tracksUnread || timestamp === undefined || timestamp === null) return 0;
 
     // Use raw SQL to avoid JSON path issues
     const result = await this.prismaRepository.$executeRaw`
@@ -6100,6 +6118,8 @@ export class BaileysStartupService extends ChannelStartupService {
   }
 
   private async updateChatUnreadMessages(remoteJid: string): Promise<number> {
+    if (!this.tracksUnread) return 0;
+
     const [chat, unreadMessages] = await Promise.all([
       this.prismaRepository.chat.findFirst({ where: { instanceId: this.instanceId, remoteJid } }),
       // Use raw SQL to avoid JSON path issues
@@ -6187,6 +6207,17 @@ export class BaileysStartupService extends ChannelStartupService {
     return counts;
   }
 
+  /** The message row as stored: with unread tracking off, a received message gets no status (see #63). */
+  private storableRow<T extends { key?: unknown; status?: string | null }>(row: T): T {
+    return this.tracksUnread ? row : withoutUnreadStatus(row);
+  }
+
+  /** Stores new chats. With unread tracking off nothing would lower their counter again, so it starts at 0. */
+  private async createChats(chats: Prisma.ChatCreateManyInput[]) {
+    const data = this.tracksUnread ? chats : chats.map((chat) => ({ ...chat, unreadMessages: 0 }));
+    await this.prismaRepository.chat.createMany({ data, skipDuplicates: true });
+  }
+
   /** Writes synced chat state onto chats that already exist, in batched transactions. */
   private async refreshChatStates(chats: { remoteJid: string; state: ChatState }[]) {
     const updates = chats.filter((chat) => Object.keys(chat.state).length > 0);
@@ -6208,8 +6239,8 @@ export class BaileysStartupService extends ChannelStartupService {
    * and incoming messages still at DELIVERY_ACK beyond the newest N are marked READ. The status-based recount
    * (updateChatUnreadMessages) then agrees with WhatsApp instead of drifting.
    */
-  private async applyWhatsAppUnreadCounts(counts: Map<string, number>) {
-    if (!counts || counts.size === 0) {
+  private async applyWhatsAppUnreadCounts(counts?: Map<string, number>) {
+    if (!this.tracksUnread || !counts || counts.size === 0) {
       return;
     }
 
