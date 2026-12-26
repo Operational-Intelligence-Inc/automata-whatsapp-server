@@ -1,18 +1,8 @@
-# Unreleased
+# 3.6.15 (2026-12-26)
 
 ### Fixed
 
-* **Less memory held per connection** (#161). Three caches held far more than they needed. Each message secret Baileys caches (32 bytes, 1,024 per connection) could keep a 64 KB block of memory alive; it now has its own memory. The map between phone numbers and LIDs kept every contact seen for three days; it now holds up to 10,000 entries per connection and reads the rest from the session store. Device lists were kept for 3.5 days because a TTL in seconds was written as milliseconds; they now last one hour, so sending to a contact again after that costs a device query.
-* **Deploys no longer report the old container as crashed.** The container ran the server through npm, which exits with a failure code when the platform stops it, so Railway sent a "Deploy Crashed!" email on every upgrade. Node now runs directly, and exits with code 0 on `SIGTERM` and `SIGINT`. The email can still come once when you deploy this version, because the container being replaced is the old one.
-
-### Changed
-
-* **History import writes each received message once** (#63). Received messages were stored as unread, and nearly all of them were then rewritten as read to match WhatsApp's own unread count. They are now stored with the right status straight away. The result is the same.
-
-### Added
-
-* **`DATABASE_SAVE_DATA_UNREAD=false` turns off read tracking for received messages** (#63). Every read receipt rewrites a `Message` row, and if an index contains `status`, every index on the table too. With tracking off, received messages are stored without a status unless WhatsApp already marked them read, and `Chat.unreadMessages` (`unreadCount` in `findChats`) is no longer updated. Webhooks, `MessageUpdate` rows and the status of sent messages do not change. It is on by default.
-* **The server logs its memory every 5 minutes** (#161), at `INFO` level: RSS, V8 heap use, size and limit, external memory and buffers.
+* **A restart with hundreds of instances no longer leaves them disconnected for minutes.** All instances connected in the same moment, which kept the server too busy to notice within Node's 250 ms limit that a connection had succeeded. They failed together with status `408` (`ETIMEDOUT`) and retried together, several times. Connections at startup and reconnects now start one by one, 50 ms apart (about 35 seconds for 700 instances), and the limit is 1 second, as in Evolution API (evolution-foundation/evolution-api#2388). Connecting or restarting an instance through the API does not wait in line.
 
 # 3.6.14 (2026-12-25)
 
@@ -26,9 +16,20 @@
   * Shared group history no longer mixes up a phone number and a LID with the same digits (GHSA-jh5r-fcvq-7393).
 * Both of our Baileys patches are still needed and carried over unchanged: the typed push-name presence and the ten-year history request. A third is new: a status to more than 10 recipients goes out in batches under one message id, and 7.3.1 remembers only the recipients of the last batch, so it would refuse to resend the status to the others when it fails to decrypt on their phone.
 
+### Fixed
+
+* **Less memory held per connection** (#161). Three caches held far more than they needed. Each message secret Baileys caches (32 bytes, 1,024 per connection) could keep a 64 KB block of memory alive; it now has its own memory. The map between phone numbers and LIDs kept every contact seen for three days; it now holds up to 10,000 entries per connection and reads the rest from the session store. Device lists were kept for 3.5 days because a TTL in seconds was written as milliseconds; they now last one hour, so sending to a contact again after that costs a device query.
+* **Deploys no longer report the old container as crashed.** The container ran the server through npm, which exits with a failure code when the platform stops it, so Railway sent a "Deploy Crashed!" email on every upgrade. Node now runs directly, and exits with code 0 on `SIGTERM` and `SIGINT`. The email can still come once when you deploy this version, because the container being replaced is the old one.
+
 ### Changed
 
 * **Updates for a message that is not stored no longer log a warning** (#130). They were about 135,000 lines a day, some 44% of all log lines, and counted toward the host's log rate limit. The line is now logged at `VERBOSE` and names the kind of chat (`@bot`, `@lid`, `@g.us`), never the chat itself.
+* **History import writes each received message once** (#63). Received messages were stored as unread, and nearly all of them were then rewritten as read to match WhatsApp's own unread count. They are now stored with the right status straight away. The result is the same.
+
+### Added
+
+* **`DATABASE_SAVE_DATA_UNREAD=false` turns off read tracking for received messages** (#63). Every read receipt rewrites a `Message` row, and if an index contains `status`, every index on the table too. With tracking off, received messages are stored without a status unless WhatsApp already marked them read, and `Chat.unreadMessages` (`unreadCount` in `findChats`) is no longer updated. Webhooks, `MessageUpdate` rows and the status of sent messages do not change. It is on by default.
+* **The server logs its memory every 5 minutes** (#161), at `INFO` level: RSS, V8 heap use, size and limit, external memory and buffers.
 
 # 3.6.13 (2026-12-24)
 
