@@ -178,6 +178,7 @@ import { BaileysMessageProcessor } from './baileysMessage.processor';
 import { chooseBrowserIdentity, CREDS_IDENTITY_KEY, DESKTOP_IDENTITY } from './browser.identity';
 import { callReplyJid } from './call-reply';
 import { ConnectionHealth, ConnectionHealthReport, LiveState } from './connection-health';
+import { connectionPacer } from './connection-pacer';
 import { ConnectionWatchdog, WATCHDOG_CHECK_INTERVAL_MS, WatchdogReport } from './connection-watchdog';
 import {
   bestNamesByJid,
@@ -420,6 +421,8 @@ export class BaileysStartupService extends ChannelStartupService {
   private reconnectTimer?: NodeJS.Timeout;
   /** When reconnectTimer fires (epoch ms). */
   private reconnectAt?: number;
+  /** Takes this instance out of the connectionPacer queue; does nothing once its connection has started. */
+  private cancelQueuedStart?: () => void;
   private stableConnectionTimer?: NodeJS.Timeout;
 
   /** Socket, reconnect, inbound and ack facts of this instance, kept in memory for connectionHealth() (see #68). */
@@ -1351,6 +1354,23 @@ export class BaileysStartupService extends ChannelStartupService {
     return this.openSocket(number);
   }
 
+  /**
+   * Connects at startup, in turn with the other instances (see ConnectionPacer). Reads 'connecting' while it waits. A
+   * connect, restart, logout or delete through the API takes it out of the queue.
+   */
+  public autoConnect(): void {
+    this.stateConnection = { state: 'connecting', statusReason: 200 };
+    this.cancelQueuedStart = connectionPacer.schedule(async () => {
+      try {
+        await this.openSocket();
+      } catch (error) {
+        // No socket was created, so no close event will follow.
+        this.logger.error(`Connection at startup failed: ${error?.message ?? error}`);
+        this.scheduleReconnect(undefined);
+      }
+    });
+  }
+
   private async openSocket(number?: string): Promise<WASocket> {
     try {
       return await this.createClientSerialised(async () => {
@@ -1389,6 +1409,8 @@ export class BaileysStartupService extends ChannelStartupService {
       this.reconnectTimer = undefined;
     }
     this.reconnectAt = undefined;
+    this.cancelQueuedStart?.();
+    this.cancelQueuedStart = undefined;
     this.clearStableConnectionTimer();
     this.reconnectAttempts = 0;
     this.conflictCloses = 0;
@@ -1429,7 +1451,8 @@ export class BaileysStartupService extends ChannelStartupService {
 
     const generation = this.clientGeneration;
     this.reconnectAt = Date.now() + delayMs;
-    this.reconnectTimer = setTimeout(async () => {
+    // reconnectTimer stays set while the attempt waits for its turn: the reconnect is still pending.
+    const reconnect = async () => {
       this.reconnectTimer = undefined;
       this.reconnectAt = undefined;
       if (generation !== this.clientGeneration) {
@@ -1444,6 +1467,14 @@ export class BaileysStartupService extends ChannelStartupService {
         this.logger.error(`Reconnect attempt ${attempt} failed: ${error?.message ?? error}`);
         this.scheduleReconnect(statusCode, lastDisconnect);
       }
+    };
+    this.reconnectTimer = setTimeout(() => {
+      if (delayMs === 0) {
+        // The restart right after a QR scan: someone is waiting for it.
+        reconnect();
+        return;
+      }
+      this.cancelQueuedStart = connectionPacer.schedule(reconnect);
     }, delayMs);
   }
 
