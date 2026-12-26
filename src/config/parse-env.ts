@@ -12,3 +12,8 @@ export function positiveInteger(value: string | undefined, fallback: number): nu
   const parsed = nonNegativeInteger(value, 0);
   return parsed > 0 ? parsed : fallback;
 }
+
+/** A switch that is on unless set to exactly `false` (any case), so leaving it unset keeps the existing behaviour. */
+export function onUnlessFalse(value: string | undefined): boolean {
+  return value?.trim().toLowerCase() !== 'false';
+}

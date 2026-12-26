@@ -91,6 +91,7 @@ import ffmpegPath from '@ffmpeg-installer/ffmpeg';
 import { Boom } from '@hapi/boom';
 import { createId as cuid } from '@paralleldrive/cuid2';
 import { Instance, Message, Prisma } from '@prisma/client';
+import { chatType } from '@utils/chat-type';
 import { createJid } from '@utils/createJid';
 import { fetchLatestWaWebVersion } from '@utils/fetchLatestWaWebVersion';
 import { makeProxyAgent, makeSocketProxyOptions } from '@utils/makeProxyAgent';
@@ -172,7 +173,7 @@ import { PassThrough, Readable } from 'stream';
 import { v4 } from 'uuid';
 
 import { applyEach } from './apply-each';
-import { BaileysEventQueue, EventMap, HistoryPart, QueueItemContext } from './baileys-event-queue';
+import { BaileysEventQueue, EventMap, HistoryPart, QueueItemContext, splitSocketState } from './baileys-event-queue';
 import { BaileysMessageProcessor } from './baileysMessage.processor';
 import { chooseBrowserIdentity, CREDS_IDENTITY_KEY, DESKTOP_IDENTITY } from './browser.identity';
 import { callReplyJid } from './call-reply';
@@ -217,8 +218,10 @@ import {
 } from './message-tombstone';
 import { pairingRefusalOf } from './pairing-refusal';
 import { PendingMessageUpdates } from './pending-message-updates';
+import { PictureLookups, PictureUrl } from './picture-lookups';
 import { decideOnClose, nextConflictCount, reconnectDelayMs, STABLE_CONNECTION_MS } from './reconnect.policy';
 import { isAnimatedSticker, isAnimatedWebp } from './sticker-animation';
+import { markReadBeforeInsert, withoutUnreadStatus } from './unread-tracking';
 import { unwrapEphemeral } from './unwrap-ephemeral';
 import { useVoiceCallsBaileys } from './voiceCalls/useVoiceCallsBaileys';
 
@@ -379,7 +382,8 @@ export class BaileysStartupService extends ChannelStartupService {
 
   private authStateProvider: AuthStateProvider;
   private readonly msgRetryCounterCache: CacheStore = new NodeCache();
-  private readonly userDevicesCache: CacheStore = new NodeCache({ stdTTL: 300000, useClones: false });
+  /** stdTTL is in seconds. One hour: Baileys' own default is 5 minutes, but each miss costs a device query (see #161). */
+  private readonly userDevicesCache: CacheStore = new NodeCache({ stdTTL: 60 * 60, useClones: false });
   private endSession = false;
   private logBaileys = this.configService.get<Log>('LOG').BAILEYS;
   private eventQueueInstance?: BaileysEventQueue;
@@ -403,6 +407,11 @@ export class BaileysStartupService extends ChannelStartupService {
   /** Saves this instance's credentials; a new socket waits for it before it reads them back (see #62). */
   private readonly credsSaver = new CredsSaver((error) =>
     this.logger.error({ localError: 'creds.update', error: error?.message ?? error }),
+  );
+
+  private readonly pictures = new PictureLookups(
+    (jid) => this.client.profilePictureUrl(jid, 'image'),
+    (error) => this.logger.error({ localError: 'contact pictures', error: error?.message ?? error }),
   );
 
   private reconnectAttempts = 0;
@@ -442,6 +451,11 @@ export class BaileysStartupService extends ChannelStartupService {
 
   public get connectionStatus() {
     return this.stateConnection;
+  }
+
+  /** DATABASE_SAVE_DATA_UNREAD: keep the read state of received messages and the chats' unread counters (see #63). */
+  private get tracksUnread(): boolean {
+    return this.configService.get<Database>('DATABASE').SAVE_DATA.UNREAD;
   }
 
   /**
@@ -831,12 +845,7 @@ export class BaileysStartupService extends ChannelStartupService {
       // A pairing that reached 'open' is over: the next one starts a fresh QR count.
       this.instance.qrcode.count = 0;
       this.instance.wuid = this.client.user.id.replace(/:\d+/, '');
-      try {
-        const profilePic = await this.profilePicture(this.instance.wuid);
-        this.instance.profilePictureUrl = profilePic.profilePictureUrl;
-      } catch {
-        this.instance.profilePictureUrl = null;
-      }
+      this.instance.profilePictureUrl = (await this.pictures.one(this.instance.wuid)) ?? null;
       const formattedWuid = this.instance.wuid.split('@')[0].padEnd(30, ' ');
       const formattedName = this.instance.name;
       this.logger.info(
@@ -1524,8 +1533,7 @@ export class BaileysStartupService extends ChannelStartupService {
       this.sendDataWebhook(Events.CHATS_UPSERT, chatsToInsert);
 
       if (chatsToInsert.length > 0) {
-        if (this.configService.get<Database>('DATABASE').SAVE_DATA.CHATS)
-          await this.prismaRepository.chat.createMany({ data: chatsToInsert, skipDuplicates: true });
+        if (this.configService.get<Database>('DATABASE').SAVE_DATA.CHATS) await this.createChats(chatsToInsert);
       }
     },
 
@@ -1620,47 +1628,11 @@ export class BaileysStartupService extends ChannelStartupService {
           );
         }
 
-        const updatedContacts = await Promise.all(
-          contactsRaw.map(async (contact) => ({
-            ...contact,
-            profilePicUrl: (await this.profilePicture(contact.remoteJid)).profilePictureUrl,
-          })),
-        );
-
-        if (updatedContacts.length > 0) {
-          const usersContacts = updatedContacts.filter((c) => c.remoteJid.includes('@s.whatsapp'));
-          if (usersContacts) {
-            await saveOnWhatsappCache(usersContacts.map((c) => ({ remoteJid: c.remoteJid })));
-          }
-
-          this.sendDataWebhook(Events.CONTACTS_UPDATE, updatedContacts);
-          await Promise.all(
-            updatedContacts.map(async (contact) => {
-              if (this.configService.get<Database>('DATABASE').SAVE_DATA.CONTACTS) {
-                await this.prismaRepository.contact.updateMany({
-                  where: { remoteJid: contact.remoteJid, instanceId: this.instanceId },
-                  data: { profilePicUrl: contact.profilePicUrl },
-                });
-              }
-
-              if (this.configService.get<Chatwoot>('CHATWOOT').ENABLED && this.localChatwoot?.enabled) {
-                const instance = { instanceName: this.instance.name, instanceId: this.instance.id };
-
-                const findParticipant = await this.chatwootService.findContact(
-                  instance,
-                  contact.remoteJid.split('@')[0],
-                );
-
-                if (!findParticipant) {
-                  return;
-                }
-
-                this.chatwootService.updateContact(instance, findParticipant.id, {
-                  name: contact.pushName,
-                  avatar_url: contact.profilePicUrl,
-                });
-              }
-            }),
+        // A history batch can name a thousand contacts, so their pictures must not hold the queue.
+        if (contactsRaw.length > 0) {
+          this.pictures.inBackground(
+            contactsRaw.map((contact) => contact.remoteJid),
+            (pictures) => this.applyContactPictures(contactsRaw, pictures),
           );
         }
       } catch (error) {
@@ -1676,11 +1648,12 @@ export class BaileysStartupService extends ChannelStartupService {
       // group); name precedence and when a name may replace a stored one: see contact-names.ts.
       const names = bestNamesByJid(contacts);
       const contactsRaw: { remoteJid: string; pushName?: string; profilePicUrl?: string; instanceId: string }[] = [];
-      for await (const contact of contacts) {
+      const pictures = await this.pictures.many(contacts.map((contact) => contact.id));
+      for (const contact of contacts) {
         contactsRaw.push({
           remoteJid: contact.id,
           pushName: names.get(contact.id)?.name,
-          profilePicUrl: (await this.profilePicture(contact.id)).profilePictureUrl,
+          profilePicUrl: pictures.get(contact.id),
           instanceId: this.instanceId,
         });
       }
@@ -1814,7 +1787,7 @@ export class BaileysStartupService extends ChannelStartupService {
         this.sendDataWebhook(Events.CHATS_SET, chatsRaw);
 
         if (this.configService.get<Database>('DATABASE').SAVE_DATA.HISTORIC) {
-          await this.prismaRepository.chat.createMany({ data: chatsRaw, skipDuplicates: true });
+          await this.createChats(chatsRaw);
           await this.refreshChatStates(knownChats);
         }
 
@@ -1884,7 +1857,12 @@ export class BaileysStartupService extends ChannelStartupService {
         if (this.configService.get<Database>('DATABASE').SAVE_DATA.HISTORIC) {
           // Deleted messages are stored as tombstones, never with their content (see #151).
           const revoked = await this.applyHistoryRevokes(messagesRaw);
-          const stored = await this.insertHistoryMessages(revoked.rows);
+          const unreadTargets = this.tracksUnread
+            ? await this.historyUnreadTargets(historyUnreadCounts, messagesRaw)
+            : undefined;
+          const stored = await this.insertHistoryMessages(
+            unreadTargets ? markReadBeforeInsert(revoked.rows, unreadTargets) : revoked.rows.map(withoutUnreadStatus),
+          );
           this.logger.info(
             `history batch stored: type=${syncType} inserted=${stored.inserted} failed=${stored.failed}` +
               ` skippedKnown=${skipped.known} skippedIncomplete=${skipped.incomplete} skippedOutOfRange=${skipped.outOfRange}` +
@@ -1898,7 +1876,8 @@ export class BaileysStartupService extends ChannelStartupService {
           for (const id of stored.failedIds) {
             messagesRepository?.delete(id);
           }
-          await this.applyWhatsAppUnreadCounts(await this.historyUnreadTargets(historyUnreadCounts, messagesRaw));
+          // Still needed after markReadBeforeInsert: messages stored earlier can fall beyond the newest N now.
+          await this.applyWhatsAppUnreadCounts(unreadTargets);
         }
 
         if (
@@ -2182,30 +2161,32 @@ export class BaileysStartupService extends ChannelStartupService {
           if (this.configService.get<Database>('DATABASE').SAVE_DATA.NEW_MESSAGE) {
             // eslint-disable-next-line @typescript-eslint/no-unused-vars
             const { pollUpdates, ...messageData } = messageRaw;
-            const { message: msg, created } = await this.createMessageOnce(messageData);
+            const { message: msg, created } = await this.createMessageOnce(this.storableRow(messageData));
 
-            const { remoteJid } = received.key;
-            const timestamp = msg.messageTimestamp;
-            const fromMe = received.key.fromMe.toString();
-            const messageKey = `${remoteJid}_${timestamp}_${fromMe}`;
+            if (this.tracksUnread) {
+              const { remoteJid } = received.key;
+              const timestamp = msg.messageTimestamp;
+              const fromMe = received.key.fromMe.toString();
+              const messageKey = `${remoteJid}_${timestamp}_${fromMe}`;
 
-            const cachedTimestamp = await this.baileysCache.get(messageKey);
+              const cachedTimestamp = await this.baileysCache.get(messageKey);
 
-            if (!cachedTimestamp) {
-              if (!received.key.fromMe) {
-                if (msg.status === status[3]) {
-                  await this.updateChatUnreadMessages(remoteJid);
-                } else if (msg.status === status[4]) {
+              if (!cachedTimestamp) {
+                if (!received.key.fromMe) {
+                  if (msg.status === status[3]) {
+                    await this.updateChatUnreadMessages(remoteJid);
+                  } else if (msg.status === status[4]) {
+                    await this.updateMessagesReadedByTimestamp(remoteJid, timestamp);
+                  }
+                } else {
+                  // is send message by me
                   await this.updateMessagesReadedByTimestamp(remoteJid, timestamp);
                 }
-              } else {
-                // is send message by me
-                await this.updateMessagesReadedByTimestamp(remoteJid, timestamp);
-              }
 
-              await this.baileysCache.set(messageKey, true, this.MESSAGE_CACHE_TTL_SECONDS);
-            } else {
-              this.logger.info('Ignoring duplicate read message update to avoid deadlock');
+                await this.baileysCache.set(messageKey, true, this.MESSAGE_CACHE_TTL_SECONDS);
+              } else {
+                this.logger.info('Ignoring duplicate read message update to avoid deadlock');
+              }
             }
 
             // A duplicate (already stored, e.g. by history sync) keeps its stored media.
@@ -2252,7 +2233,10 @@ export class BaileysStartupService extends ChannelStartupService {
 
                     messageRaw.message.mediaUrl = mediaUrl;
 
-                    await this.prismaRepository.message.update({ where: { id: msg.id }, data: messageRaw });
+                    await this.prismaRepository.message.update({
+                      where: { id: msg.id },
+                      data: this.storableRow(messageRaw),
+                    });
                   }
                 } catch (error) {
                   this.logger.error(['Error on upload file to minio', error?.message, error?.stack]);
@@ -2338,7 +2322,7 @@ export class BaileysStartupService extends ChannelStartupService {
           } = {
             remoteJid: contactJid,
             pushName: resolveContactName(contact, contactName, contactJid),
-            profilePicUrl: (await this.profilePicture(contactJid)).profilePictureUrl,
+            profilePicUrl: await this.pictures.one(contactJid),
             instanceId: this.instanceId,
           };
 
@@ -2506,7 +2490,10 @@ export class BaileysStartupService extends ChannelStartupService {
             }
 
             if (!findMessage?.id) {
-              this.logger.warn('Skipping update because the original message was not found');
+              // Verbose: there is nothing to act on, and at WARN this was close to half of all log lines (see #130).
+              this.logger.verbose(
+                `Skipping update because the original message was not found (${chatType(key.remoteJid)} chat)`,
+              );
               return;
             }
             message.messageId = findMessage.id;
@@ -2543,7 +2530,7 @@ export class BaileysStartupService extends ChannelStartupService {
           }
 
           if (findMessage && update.status !== undefined && status[update.status] !== findMessage.status) {
-            if (!key.fromMe && key.remoteJid) {
+            if (!key.fromMe && key.remoteJid && this.tracksUnread) {
               readChatToUpdate[key.remoteJid] = true;
 
               const { remoteJid } = key;
@@ -2748,9 +2735,10 @@ export class BaileysStartupService extends ChannelStartupService {
   };
 
   /**
-   * Queues every event batch from the socket on the instance's event queue (see #50). The persistable part is written
-   * to Redis right here, synchronously, so stream order matches arrival order and nothing awaits Redis. A history batch
-   * too large for one stream entry arrives at processEvents as several parts (see HistoryPart, #74).
+   * Queues every event batch from the socket on the instance's event queue (see #50), except the socket's own state,
+   * which is handled at once. The persistable part is written to Redis right here, synchronously, so stream order
+   * matches arrival order and nothing awaits Redis. A history batch too large for one stream entry arrives at
+   * processEvents as several parts (see HistoryPart, #74).
    */
   private eventHandler(client: WASocket, generation: number) {
     this.clientEventsUnsubscribe = client.ev.process(async (events) => {
@@ -2760,16 +2748,42 @@ export class BaileysStartupService extends ChannelStartupService {
 
       this.observeEvents(events as EventMap);
 
-      this.eventQueue.submit(events as EventMap, (part, ctx) => this.processEvents(part, generation, ctx));
+      const { socketState, queued } = splitSocketState(events as EventMap);
+
+      if (socketState) {
+        this.processSocketState(socketState, generation);
+      }
+
+      if (queued) {
+        this.eventQueue.submit(queued, (part, ctx) => this.processEvents(part, generation, ctx));
+      }
     });
+  }
+
+  /** Acts on the socket's own state at once, never behind queued data (see splitSocketState). */
+  private processSocketState(events: EventMap, generation: number) {
+    if (this.endSession) {
+      return;
+    }
+
+    // Before connection.update: a close in the same batch schedules a reconnect, which waits for this save (see #62).
+    if (events['creds.update']) {
+      const authState = this.instance.authState;
+      this.credsSaver.save(() => authState.saveCreds());
+    }
+
+    if (events['connection.update']) {
+      this.connectionUpdate(events['connection.update'], generation).catch((error) =>
+        this.logger.error({ localError: 'connection.update', error: error?.message ?? error }),
+      );
+    }
   }
 
   /**
    * Processes one event batch, live (generation = the socket it came from) or replayed from Redis (generation = null).
    *
-   * Socket-lifecycle events (call, connection.update, creds.update, presence.update) are only acted on while their
-   * socket is still current: a late `close` from a replaced socket must never trigger a reconnect. Data events are
-   * always processed: WhatsApp already considers them delivered and will not send them again.
+   * Call and presence events are only acted on while their socket is still current. Data events are always processed:
+   * WhatsApp already considers them delivered and will not send them again.
    *
    * Each handler runs as its own step: the step name is what a queue timeout reports, and one failing handler no
    * longer skips the rest of the batch.
@@ -2827,21 +2841,6 @@ export class BaileysStartupService extends ChannelStartupService {
         });
       }
 
-      // Before connection.update: a close in the same batch schedules a reconnect, which waits for this save (see #62).
-      if (events['creds.update']) {
-        ctx.step = 'creds.update';
-        const authState = this.instance.authState;
-        this.credsSaver.save(() => authState.saveCreds());
-      }
-
-      if (events['connection.update']) {
-        ctx.step = 'connection.update';
-        // Not awaited, as before: it can wait on reconnect bookkeeping that must not hold the queue.
-        this.connectionUpdate(events['connection.update'], generation).catch((error) =>
-          this.logger.error({ localError: 'connection.update', error: error?.message ?? error }),
-        );
-      }
-
       if (events['presence.update']) {
         const payload = events['presence.update'];
 
@@ -2867,6 +2866,8 @@ export class BaileysStartupService extends ChannelStartupService {
 
     if (events['message-receipt.update']) {
       await step('message-receipt.update', async () => {
+        if (!this.tracksUnread) return;
+
         const payload = events['message-receipt.update'] as MessageUserReceiptUpdate[];
         const remotesJidMap: Record<string, number> = {};
 
@@ -2931,6 +2932,41 @@ export class BaileysStartupService extends ChannelStartupService {
     }
 
     ctx.step = undefined;
+  }
+
+  /** Stores and announces looked-up pictures; a contact WhatsApp gave no answer for keeps the picture it has. */
+  private async applyContactPictures(contacts: any[], pictures: Map<string, PictureUrl>) {
+    const updatedContacts = contacts
+      .filter((contact) => pictures.get(contact.remoteJid) !== undefined)
+      .map((contact) => ({ ...contact, profilePicUrl: pictures.get(contact.remoteJid) }));
+    if (updatedContacts.length === 0) return;
+
+    this.sendDataWebhook(Events.CONTACTS_UPDATE, updatedContacts);
+    await Promise.all(
+      updatedContacts.map(async (contact) => {
+        if (this.configService.get<Database>('DATABASE').SAVE_DATA.CONTACTS) {
+          await this.prismaRepository.contact.updateMany({
+            where: { remoteJid: contact.remoteJid, instanceId: this.instanceId },
+            data: { profilePicUrl: contact.profilePicUrl },
+          });
+        }
+
+        if (this.configService.get<Chatwoot>('CHATWOOT').ENABLED && this.localChatwoot?.enabled) {
+          const instance = { instanceName: this.instance.name, instanceId: this.instance.id };
+
+          const findParticipant = await this.chatwootService.findContact(instance, contact.remoteJid.split('@')[0]);
+
+          if (!findParticipant) {
+            return;
+          }
+
+          this.chatwootService.updateContact(instance, findParticipant.id, {
+            name: contact.pushName,
+            avatar_url: contact.profilePicUrl,
+          });
+        }
+      }),
+    );
   }
 
   /**
@@ -6070,7 +6106,7 @@ export class BaileysStartupService extends ChannelStartupService {
   }
 
   private async updateMessagesReadedByTimestamp(remoteJid: string, timestamp?: number): Promise<number> {
-    if (timestamp === undefined || timestamp === null) return 0;
+    if (!this.tracksUnread || timestamp === undefined || timestamp === null) return 0;
 
     // Use raw SQL to avoid JSON path issues
     const result = await this.prismaRepository.$executeRaw`
@@ -6095,6 +6131,8 @@ export class BaileysStartupService extends ChannelStartupService {
   }
 
   private async updateChatUnreadMessages(remoteJid: string): Promise<number> {
+    if (!this.tracksUnread) return 0;
+
     const [chat, unreadMessages] = await Promise.all([
       this.prismaRepository.chat.findFirst({ where: { instanceId: this.instanceId, remoteJid } }),
       // Use raw SQL to avoid JSON path issues
@@ -6182,6 +6220,17 @@ export class BaileysStartupService extends ChannelStartupService {
     return counts;
   }
 
+  /** The message row as stored: with unread tracking off, a received message gets no status (see #63). */
+  private storableRow<T extends { key?: unknown; status?: string | null }>(row: T): T {
+    return this.tracksUnread ? row : withoutUnreadStatus(row);
+  }
+
+  /** Stores new chats. With unread tracking off nothing would lower their counter again, so it starts at 0. */
+  private async createChats(chats: Prisma.ChatCreateManyInput[]) {
+    const data = this.tracksUnread ? chats : chats.map((chat) => ({ ...chat, unreadMessages: 0 }));
+    await this.prismaRepository.chat.createMany({ data, skipDuplicates: true });
+  }
+
   /** Writes synced chat state onto chats that already exist, in batched transactions. */
   private async refreshChatStates(chats: { remoteJid: string; state: ChatState }[]) {
     const updates = chats.filter((chat) => Object.keys(chat.state).length > 0);
@@ -6203,8 +6252,8 @@ export class BaileysStartupService extends ChannelStartupService {
    * and incoming messages still at DELIVERY_ACK beyond the newest N are marked READ. The status-based recount
    * (updateChatUnreadMessages) then agrees with WhatsApp instead of drifting.
    */
-  private async applyWhatsAppUnreadCounts(counts: Map<string, number>) {
-    if (!counts || counts.size === 0) {
+  private async applyWhatsAppUnreadCounts(counts?: Map<string, number>) {
+    if (!this.tracksUnread || !counts || counts.size === 0) {
       return;
     }
 

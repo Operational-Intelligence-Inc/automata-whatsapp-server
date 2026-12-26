@@ -2,6 +2,8 @@
 import '@utils/instrumentSentry';
 // Then wrap the console (outside Sentry's wrapper) so libsignal can't print session keys.
 import '@utils/redactConsole';
+// Before the slower imports, so a stop during startup is a clean exit too.
+import '@utils/exitOnSignal';
 
 // Now import other modules
 import { ProviderFiles } from '@api/provider/sessions';
@@ -22,6 +24,7 @@ import { onUnexpectedError } from '@config/error.config';
 import { Logger } from '@config/logger.config';
 import { ROOT_DIR } from '@config/path.config';
 import * as Sentry from '@sentry/node';
+import { startMemoryLog } from '@utils/memoryLog';
 import { startOnWhatsappCachePurge } from '@utils/onWhatsappCachePurge';
 import { ServerUP } from '@utils/server-up';
 import axios from 'axios';
@@ -175,6 +178,8 @@ async function bootstrap() {
   initWA().catch((error) => {
     logger.error('Error loading instances: ' + error);
   });
+
+  startMemoryLog(new Logger('Memory'));
 
   // Deletes "IsOnWhatsapp" rows the cache no longer reads (see #99).
   const saveData = configService.get<Database>('DATABASE').SAVE_DATA;

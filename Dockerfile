@@ -54,4 +54,6 @@ ENV DOCKER_ENV=true
 
 EXPOSE 8080
 
-ENTRYPOINT ["/bin/bash", "-c", ". ./Docker/scripts/deploy_database.sh && npm run start:prod" ]
+# exec, and node rather than npm: node must get the platform's SIGTERM itself. npm exits with a failure code when it is
+# stopped, which Railway reports as a crash on every deploy.
+ENTRYPOINT ["/bin/bash", "-c", ". ./Docker/scripts/deploy_database.sh && exec node dist/main" ]
