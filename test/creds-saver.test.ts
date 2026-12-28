@@ -62,38 +62,116 @@ describe('CredsSaver', () => {
     assert.equal(store.started, 2);
   });
 
-  it('reports a failed save and carries on with the next', async () => {
+  it('retries a failed save until it is stored, with the credentials as they are by then (#172)', async () => {
     const errors: string[] = [];
-    const saver = new CredsSaver((error) => errors.push(error.message));
-    let saved = false;
+    const saver = new CredsSaver((error) => errors.push(error.message), 1_000, [1]);
+    let creds = 'paired';
+    let stored = 'unpaired';
+    let attempts = 0;
 
     saver.save(() => {
-      throw new Error('store down');
+      if (++attempts < 3) throw new Error('store down');
+      stored = creds;
     });
-    await saver.settled();
-    saver.save(() => {
-      saved = true;
-    });
+    await tick();
+    creds = 'paired, updated';
     await saver.settled();
 
-    assert.deepEqual(errors, ['store down']);
-    assert.equal(saved, true);
+    assert.equal(stored, 'paired, updated');
+    assert.equal(attempts, 3);
+    assert.deepEqual(errors, ['store down', 'store down']);
   });
 
-  it('does not let a save that hangs block the socket or later saves', async () => {
-    const errors: string[] = [];
-    const saver = new CredsSaver((error) => errors.push(error.message), 20);
-    let saved = false;
+  it('waits longer after each failed save, and replaces it with a newer one', async () => {
+    const saver = new CredsSaver(() => {}, 1_000, [5, 60]);
+    const starts: number[] = [];
+    let stored: string;
 
-    saver.save(() => new Promise(() => {}));
-    await tick();
+    const failing = () => {
+      starts.push(performance.now());
+      throw new Error('store down');
+    };
+    saver.save(failing);
+    while (starts.length < 2) await tick();
     saver.save(() => {
-      saved = true;
+      starts.push(performance.now());
+      stored = 'newer';
     });
+    while (!stored) await tick();
+
+    assert.equal(starts.length, 3);
+    // A new save does not cut the wait short, or a busy session would hammer a database that is down.
+    assert.ok(starts[2] - starts[1] >= 55, `retried after ${starts[2] - starts[1]} ms`);
+  });
+
+  it('retries at once when a socket is waiting', async () => {
+    const saver = new CredsSaver(() => {}, 1_000, [60_000]);
+    let attempts = 0;
+
+    saver.save(() => {
+      if (++attempts === 1) throw new Error('store down');
+    });
+    await tick();
+    await tick();
     await saver.settled();
 
+    assert.equal(attempts, 2);
+  });
+
+  it('never lets a save that timed out overwrite a newer one, nor a socket read what it has not replaced', async () => {
+    const errors: string[] = [];
+    const store = slowStore();
+    const saver = new CredsSaver((error) => errors.push(error.message), 20);
+
+    saver.save(() => store.write('old'));
+    await assert.rejects(saver.settled(), /not saved within 20 ms/);
     assert.deepEqual(errors, ['saving the credentials took over 20 ms']);
-    assert.equal(saved, true);
+
+    saver.save(() => store.write('new'));
+    await assert.rejects(saver.settled(), /not saved within 20 ms/);
+    // The old write may still land, so the new one must not have started.
+    assert.equal(store.started, 1);
+
+    store.release();
+    await tick();
+    assert.equal(store.stored, 'old');
+    assert.equal(store.started, 2);
+
+    store.release();
+    await saver.settled();
+    assert.equal(store.stored, 'new');
+  });
+
+  it('stops retrying once the session is discarded, and saves again for the next one', async () => {
+    const saver = new CredsSaver(() => {}, 1_000, [1]);
+    const store = slowStore();
+    let attempts = 0;
+
+    // Waiting for a retry.
+    saver.save(() => {
+      attempts++;
+      throw new Error('store down');
+    });
+    await tick();
+    saver.discard();
+    await saver.settled();
+    const before = attempts;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(attempts, before);
+
+    // Failing while discarded: the write is waited for, not repeated.
+    saver.save(() => store.write('logged out').then(() => assert.fail()));
+    await tick();
+    saver.discard();
+    store.release();
+    await saver.settled();
+    assert.equal(store.started, 1);
+
+    saver.save(() => store.write('next session'));
+    await tick();
+    store.release();
+    await saver.settled();
+    assert.equal(store.stored, 'next session');
   });
 
   it('has nothing to wait for when no save was requested', async () => {
