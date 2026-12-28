@@ -93,6 +93,7 @@ import { createId as cuid } from '@paralleldrive/cuid2';
 import { Instance, Message, Prisma } from '@prisma/client';
 import { chatType } from '@utils/chat-type';
 import { createJid } from '@utils/createJid';
+import { describeCredsError } from '@utils/creds-store';
 import { fetchLatestWaWebVersion } from '@utils/fetchLatestWaWebVersion';
 import { makeProxyAgent, makeSocketProxyOptions } from '@utils/makeProxyAgent';
 import { getOnWhatsappCache, saveOnWhatsappCache } from '@utils/onWhatsappCache';
@@ -101,7 +102,7 @@ import { sentStatusAdvances, sentStatusesBelow, status } from '@utils/renderStat
 import { safeFetchMedia, SafeFetchMediaResult, UnsafeMediaUrlError } from '@utils/safeFetchMedia';
 import { mediaFileName, mentionsEveryone } from '@utils/send-message-options';
 import { stripNul } from '@utils/strip-nul';
-import useMultiFileAuthStatePrisma from '@utils/use-multi-file-auth-state-prisma';
+import useMultiFileAuthStatePrisma, { removePrismaAuthState } from '@utils/use-multi-file-auth-state-prisma';
 import { AuthStateProvider } from '@utils/use-multi-file-auth-state-provider-files';
 import { useMultiFileAuthStateRedisDb } from '@utils/use-multi-file-auth-state-redis-db';
 import { withoutMessageSecrets } from '@utils/without-message-secrets';
@@ -407,7 +408,7 @@ export class BaileysStartupService extends ChannelStartupService {
 
   /** Saves this instance's credentials; a new socket waits for it before it reads them back (see #62). */
   private readonly credsSaver = new CredsSaver((error) =>
-    this.logger.error({ localError: 'creds.update', error: error?.message ?? error }),
+    this.logger.error({ localError: 'creds.update', error: describeCredsError(error) }),
   );
 
   private readonly pictures = new PictureLookups(
@@ -419,6 +420,11 @@ export class BaileysStartupService extends ChannelStartupService {
   /** Consecutive 440 (connectionReplaced) closes; reset like reconnectAttempts (see #56). */
   private conflictCloses = 0;
   private reconnectTimer?: NodeJS.Timeout;
+  /**
+   * Increases with every stopReconnecting(). A connection attempt that fails after a logout, a delete or a newer
+   * connect must not start the reconnect loop again.
+   */
+  private reconnectStops = 0;
   /** When reconnectTimer fires (epoch ms). */
   private reconnectAt?: number;
   /** Takes this instance out of the connectionPacer queue; does nothing once its connection has started. */
@@ -568,16 +574,12 @@ export class BaileysStartupService extends ChannelStartupService {
         `(attempt ${decision.attempt})`,
     );
 
+    const stops = this.reconnectStops;
     try {
       await this.openSocket(this.phoneNumber);
     } catch (error) {
-      // The old socket is already gone and no new one was made, so no close event will follow: hand over to the
-      // reconnect loop, as a failed scheduled reconnect does.
       this.logger.error(`Watchdog rebuild failed: ${error?.message ?? error}`);
-      this.scheduleReconnect(undefined);
-      if (this.reconnectTimer) {
-        await this.reportReconnecting(undefined);
-      }
+      await this.retryFailedStart(stops);
     } finally {
       this.watchdog.rebuildFinished();
     }
@@ -594,8 +596,18 @@ export class BaileysStartupService extends ChannelStartupService {
    */
   public stopBackgroundWork() {
     this.stopReconnecting();
+    this.credsSaver.discard();
     this.stopWatchdog();
     this.pendingMessageUpdates.clear();
+  }
+
+  /**
+   * Before the stored session is deleted: drops the unsaved credentials and waits for a save already running, which
+   * would store the session again.
+   */
+  private async discardUnsavedCreds() {
+    this.credsSaver.discard();
+    await this.credsSaver.settled().catch((error) => this.logger.warn(describeCredsError(error)));
   }
 
   public async logoutInstance() {
@@ -623,6 +635,7 @@ export class BaileysStartupService extends ChannelStartupService {
     }
 
     this.client?.ws?.close();
+    await this.discardUnsavedCreds();
 
     const db = this.configService.get<Database>('DATABASE');
     const cache = this.configService.get<CacheConf>('CACHE');
@@ -641,9 +654,7 @@ export class BaileysStartupService extends ChannelStartupService {
     }
 
     if (db.SAVE_DATA.INSTANCE) {
-      const authState = await useMultiFileAuthStatePrisma(this.instance.id, this.cache);
-
-      await authState.removeCreds();
+      await removePrismaAuthState(this.instance.id, this.cache);
     }
 
     // deleteMany: the logout.instance cleanup may delete the same row meanwhile, and delete() throws when it is gone.
@@ -832,6 +843,11 @@ export class BaileysStartupService extends ChannelStartupService {
         await this.stopUnscannedPairing(statusCode, lastDisconnect);
       } else {
         this.stopReconnecting();
+        await this.discardUnsavedCreds();
+        if (generation !== this.clientGeneration) {
+          // A connect through the API replaced the socket meanwhile: the cleanup below would hit the new one.
+          return;
+        }
         await this.markClosed(statusCode, lastDisconnect);
 
         this.eventEmitter.emit('logout.instance', this.instance.name, 'inner');
@@ -913,6 +929,7 @@ export class BaileysStartupService extends ChannelStartupService {
         'call GET /instance/connect to pair again',
     );
     this.stopReconnecting();
+    this.credsSaver.discard();
     this.stateConnection = { state: 'close', statusReason: statusCode };
 
     await this.notifyQrLimitReached();
@@ -1094,8 +1111,17 @@ export class BaileysStartupService extends ChannelStartupService {
     // other with 440 (conflict) forever.
     this.teardownClient();
 
+    // Kept before anything here can fail, so that a retry asks for the pairing code of the same number.
+    const pairingCode = Boolean(number || this.phoneNumber);
+    if (pairingCode) {
+      this.phoneNumber = number;
+
+      this.logger.info(`Phone number: ${number}`);
+    }
+
     const wasPaired = !!this.instance.authState?.state?.creds?.account;
-    // The credentials of a scan just accepted may still be on their way to the store (see #62).
+    // The credentials of a scan just accepted may still be on their way to the store (see #62). Both calls throw when
+    // the database fails (see #172): the caller retries later, with the session untouched.
     await this.credsSaver.settled();
     this.instance.authState = await this.defineAuthState();
     if (wasPaired && !this.instance.authState?.state?.creds?.account) {
@@ -1103,14 +1129,6 @@ export class BaileysStartupService extends ChannelStartupService {
     }
 
     const session = this.configService.get<ConfigSessionPhone>('CONFIG_SESSION_PHONE');
-
-    const pairingCode = Boolean(number || this.phoneNumber);
-
-    if (pairingCode) {
-      this.phoneNumber = number;
-
-      this.logger.info(`Phone number: ${number}`);
-    }
 
     const creds = this.instance.authState.state.creds as AuthenticationCreds & Record<string, unknown>;
     const paired = Boolean(creds?.me?.id);
@@ -1351,7 +1369,30 @@ export class BaileysStartupService extends ChannelStartupService {
     this.instance.qrcode.count = 0;
     // A refusal belongs to the request that got it; a new connect asks again.
     this.instance.qrcode.pairingCodeError = null;
-    return this.openSocket(number);
+
+    const stops = this.reconnectStops;
+    try {
+      return await this.openSocket(number);
+    } catch (error) {
+      await this.retryFailedStart(stops);
+      throw error;
+    }
+  }
+
+  /**
+   * The socket could not be created, e.g. because the credentials could not be read. The previous socket is already
+   * gone, so no close event will follow: hand over to the reconnect loop. `stops` is reconnectStops from before the
+   * attempt.
+   */
+  private async retryFailedStart(stops: number) {
+    if (stops !== this.reconnectStops) {
+      return;
+    }
+
+    this.scheduleReconnect(undefined);
+    if (this.reconnectTimer) {
+      await this.reportReconnecting(undefined);
+    }
   }
 
   /**
@@ -1361,12 +1402,15 @@ export class BaileysStartupService extends ChannelStartupService {
   public autoConnect(): void {
     this.stateConnection = { state: 'connecting', statusReason: 200 };
     this.cancelQueuedStart = connectionPacer.schedule(async () => {
+      const stops = this.reconnectStops;
       try {
         await this.openSocket();
       } catch (error) {
         // No socket was created, so no close event will follow.
         this.logger.error(`Connection at startup failed: ${error?.message ?? error}`);
-        this.scheduleReconnect(undefined);
+        if (stops === this.reconnectStops) {
+          this.scheduleReconnect(undefined);
+        }
       }
     });
   }
@@ -1404,6 +1448,7 @@ export class BaileysStartupService extends ChannelStartupService {
 
   /** Cancels any scheduled reconnect and resets the attempt counters (logout, delete, manual connect). */
   public stopReconnecting() {
+    this.reconnectStops++;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = undefined;
@@ -1460,12 +1505,15 @@ export class BaileysStartupService extends ChannelStartupService {
         return;
       }
 
+      const stops = this.reconnectStops;
       try {
         await this.openSocket(this.phoneNumber);
       } catch (error) {
         // No socket was created, so no close event will follow: schedule the next attempt ourselves.
         this.logger.error(`Reconnect attempt ${attempt} failed: ${error?.message ?? error}`);
-        this.scheduleReconnect(statusCode, lastDisconnect);
+        if (stops === this.reconnectStops) {
+          this.scheduleReconnect(statusCode, lastDisconnect);
+        }
       }
     };
     this.reconnectTimer = setTimeout(() => {
@@ -1534,10 +1582,12 @@ export class BaileysStartupService extends ChannelStartupService {
   }
 
   public async reloadConnection(): Promise<WASocket> {
+    const stops = this.reconnectStops;
     try {
       return await this.createClientSerialised(() => this.createClient(this.phoneNumber));
     } catch (error) {
       this.logger.error(error);
+      await this.retryFailedStart(stops);
       throw new InternalServerErrorException(error?.toString());
     }
   }

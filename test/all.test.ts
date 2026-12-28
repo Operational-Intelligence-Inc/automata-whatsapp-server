@@ -30,6 +30,8 @@ import './public-instance.test';
 import './outbound-host.test';
 import './message-tombstone.test';
 import './creds-saver.test';
+import './creds-store.test';
+import './failed-start.test';
 import './apply-each.test';
 import './picture-lookups.test';
 import './baileys-memory.test';
