@@ -7,6 +7,8 @@ import { AuthenticationState, BufferJSON, initAuthCreds, WAProto as proto } from
 import fs from 'fs/promises';
 import path from 'path';
 
+import { CredsStoreError, loadOrCreateCreds, writeCreds } from './creds-store';
+
 const fixFileName = (file: string): string | undefined => {
   if (!file) {
     return undefined;
@@ -15,59 +17,6 @@ const fixFileName = (file: string): string | undefined => {
   const replacedColon = replacedSlash.replace(/:/g, '-');
   return replacedColon;
 };
-
-// Errors here are logged by code or name only: their messages can quote the credentials.
-export async function keyExists(sessionId: string): Promise<any> {
-  try {
-    const key = await prismaRepository.session.findUnique({ where: { sessionId: sessionId } });
-    return !!key;
-  } catch (error) {
-    logger.error(`Could not look up session ${sessionId}: ${error?.code ?? error?.name}`);
-    return false;
-  }
-}
-
-export async function saveKey(sessionId: string, keyJson: any): Promise<any> {
-  const exists = await keyExists(sessionId);
-  try {
-    if (!exists)
-      return await prismaRepository.session.create({
-        data: {
-          sessionId: sessionId,
-          creds: JSON.stringify(keyJson),
-        },
-      });
-    await prismaRepository.session.update({
-      where: { sessionId: sessionId },
-      data: { creds: JSON.stringify(keyJson) },
-    });
-  } catch (error) {
-    logger.error(`Could not save the credentials of session ${sessionId}: ${error?.code ?? error?.name}`);
-    return null;
-  }
-}
-
-export async function getAuthKey(sessionId: string): Promise<any> {
-  try {
-    const register = await keyExists(sessionId);
-    if (!register) return null;
-    const auth = await prismaRepository.session.findUnique({ where: { sessionId: sessionId } });
-    return JSON.parse(auth?.creds);
-  } catch (error) {
-    logger.error(`Could not read the credentials of session ${sessionId}: ${error?.code ?? error?.name}`);
-    return null;
-  }
-}
-
-async function deleteAuthKey(sessionId: string): Promise<any> {
-  try {
-    const register = await keyExists(sessionId);
-    if (!register) return;
-    await prismaRepository.session.delete({ where: { sessionId: sessionId } });
-  } catch {
-    return;
-  }
-}
 
 async function fileExists(file: string): Promise<any> {
   try {
@@ -79,6 +28,31 @@ async function fileExists(file: string): Promise<any> {
 }
 
 const logger = new Logger('useMultiFileAuthStatePrisma');
+
+/** Removes the stored session without reading it, so that it also works on credentials that can't be read. */
+export async function removePrismaAuthState(sessionId: string, cache: CacheService): Promise<void> {
+  const cacheConfig = configService.get<CacheConf>('CACHE');
+
+  // Redis
+  try {
+    if (cacheConfig.REDIS.ENABLED) {
+      await cache.delete(sessionId);
+      logger.info({ action: 'redis.delete', sessionId });
+
+      return;
+    }
+  } catch (err) {
+    logger.warn({ action: 'redis.delete', sessionId, err });
+  }
+
+  logger.info({ action: 'auth.key.delete', sessionId });
+
+  try {
+    await prismaRepository.session.deleteMany({ where: { sessionId } });
+  } catch (error) {
+    logger.error(CredsStoreError.from('delete', sessionId, error).message);
+  }
+}
 
 export default async function useMultiFileAuthStatePrisma(
   sessionId: string,
@@ -92,41 +66,27 @@ export default async function useMultiFileAuthStatePrisma(
   const localFile = (key: string) => path.join(localFolder, fixFileName(key) + '.json');
   await fs.mkdir(localFolder, { recursive: true });
 
+  // The signal keys, in Redis or in local files. The credentials are in the database (creds-store.ts).
   async function writeData(data: any, key: string): Promise<any> {
     const dataString = JSON.stringify(data, BufferJSON.replacer);
     const cacheConfig = configService.get<CacheConf>('CACHE');
 
-    if (key != 'creds') {
-      if (cacheConfig.REDIS.ENABLED) {
-        return await cache.hSet(sessionId, key, data);
-      } else {
-        await fs.writeFile(localFile(key), dataString);
-        return;
-      }
+    if (cacheConfig.REDIS.ENABLED) {
+      return await cache.hSet(sessionId, key, data);
     }
-    await saveKey(sessionId, dataString);
-    return;
+    await fs.writeFile(localFile(key), dataString);
   }
 
   async function readData(key: string): Promise<any> {
     try {
-      let rawData;
       const cacheConfig = configService.get<CacheConf>('CACHE');
 
-      if (key != 'creds') {
-        if (cacheConfig.REDIS.ENABLED) {
-          return await cache.hGet(sessionId, key);
-        } else {
-          if (!(await fileExists(localFile(key)))) return null;
-          rawData = await fs.readFile(localFile(key), { encoding: 'utf-8' });
-          return JSON.parse(rawData, BufferJSON.reviver);
-        }
-      } else {
-        rawData = await getAuthKey(sessionId);
+      if (cacheConfig.REDIS.ENABLED) {
+        return await cache.hGet(sessionId, key);
       }
-
-      const parsedData = JSON.parse(rawData, BufferJSON.reviver);
-      return parsedData;
+      if (!(await fileExists(localFile(key)))) return null;
+      const rawData = await fs.readFile(localFile(key), { encoding: 'utf-8' });
+      return JSON.parse(rawData, BufferJSON.reviver);
     } catch {
       return null;
     }
@@ -136,45 +96,16 @@ export default async function useMultiFileAuthStatePrisma(
     try {
       const cacheConfig = configService.get<CacheConf>('CACHE');
 
-      if (key != 'creds') {
-        if (cacheConfig.REDIS.ENABLED) {
-          return await cache.hDelete(sessionId, key);
-        } else {
-          await fs.unlink(localFile(key));
-        }
-      } else {
-        await deleteAuthKey(sessionId);
+      if (cacheConfig.REDIS.ENABLED) {
+        return await cache.hDelete(sessionId, key);
       }
+      await fs.unlink(localFile(key));
     } catch {
       return;
     }
   }
 
-  async function removeCreds(): Promise<any> {
-    const cacheConfig = configService.get<CacheConf>('CACHE');
-
-    // Redis
-    try {
-      if (cacheConfig.REDIS.ENABLED) {
-        await cache.delete(sessionId);
-        logger.info({ action: 'redis.delete', sessionId });
-
-        return;
-      }
-    } catch (err) {
-      logger.warn({ action: 'redis.delete', sessionId, err });
-    }
-
-    logger.info({ action: 'auth.key.delete', sessionId });
-
-    await deleteAuthKey(sessionId);
-  }
-
-  let creds = await readData('creds');
-  if (!creds) {
-    creds = initAuthCreds();
-    await writeData(creds, 'creds');
-  }
+  const creds = await loadOrCreateCreds(prismaRepository.session, sessionId, initAuthCreds);
 
   return {
     state: {
@@ -208,10 +139,8 @@ export default async function useMultiFileAuthStatePrisma(
         },
       },
     },
-    saveCreds: () => {
-      return writeData(creds, 'creds');
-    },
+    saveCreds: () => writeCreds(prismaRepository.session, sessionId, creds),
 
-    removeCreds,
+    removeCreds: () => removePrismaAuthState(sessionId, cache),
   };
 }

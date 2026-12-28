@@ -1,3 +1,11 @@
+# 3.6.16 (2026-12-28)
+
+### Fixed
+
+* **A database error no longer counts as "no credentials"** (#172). When the database could not be read, for example because its connection pool was exhausted, a reconnect created blank credentials and could write them over those of a paired device, which then needed a new QR scan. Blank credentials are now created only when the database answers that there are none. When it can't answer, the instance keeps its session and tries again with the usual reconnect delays, also after a connect or restart through the API. Those requests still report the error.
+* **Failed saves of the credentials are retried** (#172), after 1 second at first and up to every 30 seconds, until they are stored. A save no longer starts before the previous one has ended, so a slow one can't put old credentials back, and a reconnect no longer reads credentials that are out of date: it waits up to 10 seconds for the save, then tries again later.
+* **Credentials that can't be decoded are no longer replaced.** The instance logs `Could not read the credentials ...: SyntaxError` and keeps retrying. Log it out to pair it again.
+
 # 3.6.15 (2026-12-26)
 
 ### Fixed
