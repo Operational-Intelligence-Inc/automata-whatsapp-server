@@ -1,4 +1,4 @@
-# Unreleased
+# 3.6.17 (2026-12-31)
 
 ### Security
 
