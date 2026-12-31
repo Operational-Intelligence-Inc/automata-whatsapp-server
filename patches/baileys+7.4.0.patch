@@ -1,0 +1,31 @@
+diff --git a/node_modules/baileys/lib/Socket/messages-send.js b/node_modules/baileys/lib/Socket/messages-send.js
+index db00232..0590bba 100644
+--- a/node_modules/baileys/lib/Socket/messages-send.js
++++ b/node_modules/baileys/lib/Socket/messages-send.js
+@@ -2291,7 +2291,10 @@ export const makeMessagesSocket = (config, pendingMessageAcks = new Map(), newsl
+                 });
+             }
+             if (sentMessageRecipients && !participant && recipientUsersForRetry) {
+-                const users = recipientUsersForRetry;
++                // Evolution fork: a status goes out in batches that share one message id. Add to the recipients recorded
++                // for the id, or only the last batch could get the status again on a retry request.
++                const earlier = sentMessageRecipients.get(`${destinationJid}\u0000${msgId}`);
++                const users = earlier ? new Set([...earlier, ...recipientUsersForRetry]) : recipientUsersForRetry;
+                 const last = lastRecipients.get(destinationJid);
+                 const shared = last && hasSameItems(last, users) ? last : users;
+                 lastRecipients.set(destinationJid, shared);
+diff --git a/node_modules/baileys/lib/Utils/validate-connection.js b/node_modules/baileys/lib/Utils/validate-connection.js
+index bf493db..c77fcad 100644
+--- a/node_modules/baileys/lib/Utils/validate-connection.js
++++ b/node_modules/baileys/lib/Utils/validate-connection.js
+@@ -100,6 +100,10 @@ export const generateRegistrationNode = ({ registrationId, signedPreKey, signedI
+         platformType: getPlatformType(config.browser[1]),
+         requireFullSync: config.syncFullHistory,
+         historySyncConfig: {
++            // Evolution fork: ask for up to ten years and 10 GB when full history is requested. Unset, the phone
++            // sends about one year to linked devices (see PR #65).
++            fullSyncDaysLimit: config.syncFullHistory ? 3650 : undefined,
++            fullSyncSizeMbLimit: config.syncFullHistory ? 10240 : undefined,
+             storageQuotaMb: 10240,
+             inlineInitialPayloadInE2EeMsg: true,
+             recentSyncDaysLimit: undefined,
