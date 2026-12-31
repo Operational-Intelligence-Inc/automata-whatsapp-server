@@ -70,6 +70,8 @@ describe('Baileys status retry recipients (patched)', () => {
       undefined,
       recipients as any,
     );
+    // No handshake: the server never answers it, and since 7.4.0 Baileys refuses to send while one is running.
+    sock.ws.removeAllListeners('open');
     while (!sock.ws.isOpen) await new Promise((resolve) => setTimeout(resolve, 5));
   });
 

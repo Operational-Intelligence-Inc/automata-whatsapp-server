@@ -1,3 +1,19 @@
+# 3.6.17 (2026-12-31)
+
+### Security
+
+* **Baileys upgraded from 7.3.1 to 7.4.0.** Stored sessions keep working without a new QR scan, per upstream. Invalid base64 in a thumbnail or message JSON that came from someone else could add leftover process memory to a message we send (GHSA-fx4p-8mp6-vxg4). `ws` is upgraded to 8.23.4 with it, which fixes four ways to overload or crash a process through a WebSocket connection. Notable upstream fixes:
+  * Messages received while a connection closes are delivered before the close is reported.
+  * Damaged Signal sessions and group keys are replaced when new keys arrive. They could block a chat for good.
+  * A history sync that was cut off continues after the next login.
+  * Upstream measured 69% less memory for idle connections and 28% less at peak on Node, and 14% more CPU per message in mixed traffic.
+* Two of our Baileys patches are still needed and carried over: the ten-year history request, and the recipients of a status sent in batches. The other three are dropped because 7.4.0 includes them: the typed push-name presence, message secrets in memory of their own, and a limit on the map between phone numbers and LIDs. Upstream's limit is higher, 50,000 contacts per connection where ours was about 5,000: a full map takes about 10 MB instead of 2 MB.
+
+### Changed
+
+* **An edit that arrives together with its message**, for example after being offline, now also comes as `messages.update`. It used to replace the details of the original photo or video.
+* **A voice note played in a group no longer counts as a read receipt** for `Chat.unreadMessages`. Baileys now reports it as played.
+
 # 3.6.16 (2026-12-28)
 
 ### Fixed
